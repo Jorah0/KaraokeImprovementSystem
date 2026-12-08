@@ -1,0 +1,168 @@
+// End-to-end check of the real audio path in Chrome: a fake mic plays a steady A3 "voice"
+// (220 Hz + harmonics); the tuner must read A3, and singing the scale warm-up must mark only the
+// A notes as hits. Run: npm run e2e  (builds first; uses the installed Chrome).
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer, preview } from 'vite';
+import { chromium } from 'playwright-core';
+import { startRoomServer } from '../server/main.ts';
+
+function wav(path, hz, seconds, sr = 48000) {
+  const n = sr * seconds;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const s = [0.6, 0.8, 0.4, 0.2].reduce((a, amp, h) => a + amp * Math.sin(2 * Math.PI * hz * (h + 1) * t), 0);
+    b.writeInt16LE(Math.round(s * 0.25 * 32767), 44 + i * 2);
+  }
+  writeFileSync(path, b);
+}
+
+/** A format-0 MIDI file: four A4 quarter notes at 120 bpm. */
+function fourAs() {
+  const ev = [0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20];
+  for (let i = 0; i < 4; i++) ev.push(0, 0x90, 69, 100, 96, 0x80, 69, 0);
+  ev.push(0, 0xff, 0x2f, 0);
+  const len = ev.length;
+  return Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
+    0x4d, 0x54, 0x72, 0x6b, (len >>> 24) & 255, (len >> 16) & 255, (len >> 8) & 255, len & 255, ...ev]);
+}
+
+setTimeout(() => {
+  console.error('E2E FAIL: timed out after 4 minutes');
+  process.exit(1);
+}, 240_000).unref();
+
+const fail = (msg) => { console.error('E2E FAIL:', msg); process.exitCode = 1; };
+const audio = join(tmpdir(), 'karaoke-coach-a3.wav');
+wav(audio, 220, 30);
+
+// E2E_DEV=1 checks the dev server instead (Vite serves the worklet differently there).
+const server = process.env.E2E_DEV
+  ? await (await createServer({ server: { port: 4317, strictPort: true } })).listen()
+  : await preview({ preview: { port: 4317, strictPort: true } });
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: [
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    `--use-file-for-fake-audio-capture=${audio}`,
+    '--autoplay-policy=no-user-gesture-required',
+  ],
+});
+try {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  await page.goto('http://localhost:4317/');
+
+  await page.getByRole('button', { name: 'Start microphone' }).click();
+  const tuner = page.locator('.tuner');
+  await tuner.filter({ hasText: /^A3/ }).waitFor({ timeout: 5000 }).catch(() => {});
+  const reading = await tuner.textContent();
+  console.log('tuner:', reading);
+  if (!/^A3/.test(reading ?? '')) fail(`tuner should read A3, got "${reading}"`);
+
+  // Phase 3: the range finder hears the steady A3.
+  await page.getByRole('button', { name: 'Measure my range' }).click();
+  await page.getByText('Your range: A3 – A3').waitFor({ timeout: 15000 });
+  console.log('range: A3 – A3');
+
+  await page.getByRole('slider').fill('0'); // fake mic has no real delay
+  await page.locator('li', { hasText: 'Warm-up' }).getByRole('button', { name: 'Sing' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  const heading = page.getByRole('heading', { name: /Score:/ });
+  await heading.waitFor({ timeout: 30000 });
+  const score = Number((await heading.textContent()).match(/\d+/)[0]);
+  const good = await page.locator('.notes li.good').allTextContents();
+  console.log('score:', score, '| hit notes:', good);
+  if (good.length !== 2 || !good.every((t) => /A4/.test(t))) fail('exactly the two A notes should be hits');
+  if (score < 5 || score > 20) fail(`score should be ~12 (2 of 15 notes), got ${score}`);
+  // Phase 3: the full take is in the history, and the weakest phrase can be drilled on its own.
+  await page.getByText(/Best \d+ · last \d+/).waitFor({ timeout: 2000 });
+  await page.getByRole('button', { name: /Practise weakest phrase/ }).click();
+  await page.getByRole('heading', { name: /weakest phrase/ }).waitFor({ timeout: 2000 });
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Sing again' }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Back to the full song' }).click();
+  console.log('history shown, weakest-phrase drill sung');
+
+  // Phase 2: import a MIDI of four A4 notes; the A3 "voice" should hit them, and miss once moved up 2 semitones.
+  await page.getByRole('button', { name: 'Back to songs' }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'four-as.mid', mimeType: 'audio/midi', buffer: fourAs() });
+  await page.getByRole('button', { name: 'Add song' }).click();
+  await page.getByRole('button', { name: 'Sing four-as' }).click();
+  const singAt = async (key) => {
+    await page.getByLabel('Key').selectOption(String(key));
+    await page.getByRole('button', { name: /^(Start|Sing again)$/ }).click();
+    await page.getByRole('button', { name: 'Sing again' }).waitFor({ timeout: 20000 });
+    return Number((await heading.textContent()).match(/\d+/)[0]);
+  };
+  const atKey0 = await singAt(0);
+  const atKey2 = await singAt(2);
+  console.log('MIDI song score, key 0:', atKey0, '| key +2:', atKey2);
+  if (atKey0 < 90) fail(`imported A4 song should score ~100 at key 0, got ${atKey0}`);
+  if (atKey2 > 10) fail(`transposed +2 it should score ~0, got ${atKey2}`);
+
+  // Minigame: Pitch Pilot hears the voice and judges gates as they pass.
+  await page.getByRole('button', { name: 'Back to songs' }).click();
+  await page.getByRole('button', { name: 'Play Pitch Pilot' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForTimeout(15000);
+  const hud = await page.locator('.hud').textContent();
+  const pilotScore = Number(hud.match(/Score (\d+)/)[1]);
+  const livesLost = 3 - (hud.match(/♥/g) ?? []).length;
+  console.log('pitch pilot hud:', hud.trim());
+  if (!/You: A3/.test(hud)) fail('Pitch Pilot should hear the A3 voice');
+  if (pilotScore + livesLost < 2) fail(`Pitch Pilot should have judged at least 2 gates in 15 s, got ${pilotScore} passed / ${livesLost} crashed`);
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  // Sing together: two players in one room through the real room server.
+  const rooms = startRoomServer(8798, '127.0.0.1');
+  await rooms.ready;
+  try {
+    const join = async (p, name) => {
+      await p.goto('http://localhost:4317/');
+      await p.getByRole('button', { name: 'Start microphone' }).click();
+      await p.getByLabel('Server').fill('ws://127.0.0.1:8798');
+      await p.getByLabel('Your name').fill(name);
+      await p.getByLabel('Room code').fill('E2E1');
+      await p.getByRole('button', { name: 'Join room' }).click();
+    };
+    const bob = await context.newPage();
+    bob.on('pageerror', (e) => errors.push(`bob: ${e.message}`));
+    await join(page, 'Ann');
+    await page.getByText('Ann (you) · host').waitFor({ timeout: 5000 });
+    await join(bob, 'Bob');
+    await page.getByText('Bob', { exact: false }).last().waitFor({ timeout: 5000 });
+    await page.getByLabel('Song').selectOption({ label: 'four-as' });
+    await page.getByRole('button', { name: 'Share song' }).click();
+    await bob.getByText(/four-as · key 0/).waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Start round' }).click();
+    const board = async (p) => {
+      await p.getByRole('heading', { name: /Score:/ }).waitFor({ timeout: 20000 });
+      await p.waitForFunction(() => document.querySelectorAll('.board li').length === 2 && [...document.querySelectorAll('.board li')].every((li) => li.textContent.includes('✓')), null, { timeout: 10000 });
+      return p.locator('.board li').allTextContents();
+    };
+    const [annBoard, bobBoard] = await Promise.all([board(page), board(bob)]);
+    console.log('room board (Ann):', annBoard, '| (Bob):', bobBoard);
+    const scores = annBoard.map((t) => Number(t.match(/: (\d+)/)[1]));
+    if (scores.some((s) => s < 90)) fail(`both singers should score ~100 on four-as, got ${scores}`);
+  } finally {
+    await rooms.close();
+  }
+
+  if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
+  if (!process.exitCode) console.log('E2E PASS');
+} finally {
+  await browser.close();
+  await (server.close?.() ?? server.httpServer.close());
+}

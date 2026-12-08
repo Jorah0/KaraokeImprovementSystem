@@ -1,0 +1,49 @@
+{
+  "name": "karaoke-coach",
+  "productName": "Karaoke Coach",
+  "description": "Sing along, see your pitch note by note, play Pitch Pilot and sing with friends.",
+  "author": "Karaoke Coach",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:server": "vite build --ssr server/main.ts --outDir dist-server",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "verify": "tsc --noEmit && vitest run && vite build",
+    "e2e": "vite build && node scripts/e2e.mjs",
+    "server": "node server/main.ts",
+    "app": "vite build && npm run build:server && electron .",
+    "dist:win": "npm run verify && npm run build:server && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "local.karaokecoach.app",
+    "productName": "Karaoke Coach",
+    "directories": { "output": "release" },
+    "files": ["dist/**", "dist-server/**", "electron/**", "package.json"],
+    "win": { "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "portable": { "artifactName": "KaraokeCoach-${version}-portable.exe" }
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
