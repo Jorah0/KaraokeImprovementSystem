@@ -110,6 +110,7 @@ export function Party({
   const socket = useRef<WebSocket | null>(null);
   const [status, setStatus] = useState<'connecting' | 'open' | 'closed'>('connecting');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState(''); // information, not an error: the song arriving does not clear it
   const [me, setMe] = useState('');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [shared, setShared] = useState<{ song: Song; key: number; speed: number } | null>(null);
@@ -140,7 +141,10 @@ export function Party({
         return;
       }
       // The server is someone else's program: check every message's shape before using it.
-      if (m?.type === 'welcome' && typeof m.id === 'string') setMe(m.id);
+      if (m?.type === 'welcome' && typeof m.id === 'string') {
+        setMe(m.id);
+        if (m.passwordUnused === true) setNotice('This room has no password, so the one you typed was not used.');
+      }
       else if (m?.type === 'room' && Array.isArray(m.players) && typeof m.host === 'string') setRoom(m);
       else if (m?.type === 'error' && typeof m.message === 'string') setError(m.message);
       else if (m?.type === 'go' && Number.isFinite(m.in)) {
@@ -204,6 +208,7 @@ export function Party({
         {status === 'closed' && `Not connected to ${join.url}. Check the address and that the room server is running.`}
       </p>
       {error && <p role="alert" className="error">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {room && (
         <section aria-label="Singers">
           <h2>Singers</h2>

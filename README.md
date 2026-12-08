@@ -5,8 +5,8 @@ and sing against friends on your network. Runs on your PC; your voice never leav
 
 ## Get it running
 
-**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.4.0.exe` (installs for you only), or
-`release\KaraokeCoach-0.4.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
+**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.5.0.exe` (installs for you only), or
+`release\KaraokeCoach-0.5.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
 
 Both are signed with this PC's own certificate, `CN=Karaoke Coach` (made by the signing tool in `~/.claude`, key not
 exportable). Windows still shows its "unknown publisher" warning on other PCs: only a certificate from a public
@@ -70,6 +70,10 @@ Each song card has a **Music** button:
   song. It plays only at 100% speed in the original key: for a slowed or transposed take it is turned off, and says so.
 
 Links and backing details are kept in the browser or app on this PC; the audio files in its own database.
+
+**Recording your take.** With **Record my take** ticked (singing alone, not in rooms), the microphone is recorded
+while you sing. Afterwards press **Listen back** to hear yourself in time with your backing track (or the guide
+melody), or **Download my take** to keep the file. A take is only kept until the next one or until you leave the song.
 
 **Why not Spotify's API?** Spotify's Developer Policy (developer.spotify.com/policy, May 2025) forbids syncing its
 recordings with visuals (III.6), overlapping them with other audio such as the guide melody (III.7) and using its API

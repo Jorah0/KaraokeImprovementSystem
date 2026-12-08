@@ -7,6 +7,8 @@ export type Engine = {
   ctx: AudioContext;
   /** The chosen microphone was not found, so the system default is used instead. */
   fellBack: boolean;
+  /** The raw microphone, for recording a take. */
+  stream: MediaStream;
   /** Subscribe to pitch frames and onsets; returns an unsubscribe function. */
   listen(fn: (m: AudioMsg) => void): () => void;
   stop(): void;
@@ -54,6 +56,7 @@ export async function startEngine(micId = ''): Promise<Engine> {
   return {
     ctx,
     fellBack,
+    stream,
     listen(fn) {
       listeners.add(fn);
       return () => void listeners.delete(fn);

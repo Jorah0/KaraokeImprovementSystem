@@ -142,13 +142,14 @@ export class Rooms {
     const outs = this.where.has(id) ? this.leave(id) : [];
     this.unwatch(id); // a singer is not also a spectator
     room = this.rooms.get(code); // leave() may have deleted an empty room
+    const passwordUnused = !!password && !!room && !room.password; // only the room's opener sets one
     if (!room) {
       room = { code, host: id, players: [], song: null, key: 0, speed: 1, phase: 'lobby', deadline: 0, password };
       this.rooms.set(code, room);
     }
     room.players.push({ id, name, live: null, result: null, inRound: false });
     this.where.set(id, code);
-    outs.push({ to: id, msg: { type: 'welcome', id } });
+    outs.push({ to: id, msg: passwordUnused ? { type: 'welcome', id, passwordUnused: true } : { type: 'welcome', id } });
     if (room.song) outs.push({ to: id, msg: { type: 'song', song: room.song, key: room.key, speed: room.speed } });
     return [...outs, ...this.state(room)];
   }

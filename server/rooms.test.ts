@@ -164,6 +164,13 @@ describe('Rooms', () => {
       expect(JSON.stringify(outs)).not.toContain('tea');
     });
 
+    it('tells a joiner when the password they typed was not needed (the room is open)', () => {
+      const r = new Rooms();
+      r.handle('a', { type: 'join', room: 'OPEN', name: 'Ann' });
+      expect(last(r.handle('b', { type: 'join', room: 'OPEN', name: 'Bob', password: 'tea' }), 'b', 'welcome')).toEqual({ type: 'welcome', id: 'b', passwordUnused: true });
+      expect(last(r.handle('c', { type: 'join', room: 'OPEN', name: 'Cy' }), 'c', 'welcome')).toEqual({ type: 'welcome', id: 'c' });
+    });
+
     it('is at most 40 characters', () => {
       const r = new Rooms();
       expect(last(r.handle('a', { type: 'join', room: 'LOCK', name: 'Ann', password: 'x'.repeat(41) }), 'a', 'error').message).toMatch(/password/);

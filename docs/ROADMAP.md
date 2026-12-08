@@ -15,7 +15,7 @@ this repo on 2026-12-07. Correct them here if the plan was different.
 | — | Hushfang tie-in (room scores in OBS, open Karaoke Coach) | Done in the Hushfang repo |
 | — | Music links per song (Spotify, YouTube, Apple Music, any site) and "Find on" search links; no streaming API | Done |
 | 4 | Backing tracks: your own audio file with an offset, in sync with the notes | Done (100% speed, original key only) |
-| 4 | Recording your take to play back | Not started |
+| 4 | Recording your take: listen back with the backing (or guide), download it | Done (kept in memory for the session) |
 
 Known limits worth revisiting:
 

@@ -143,6 +143,12 @@ try {
     return Number((await heading.textContent()).match(/\d+/)[0]);
   };
   const atKey0 = await singAt(0); // with the backing playing
+  // Phase 4: the take was recorded; it plays back with the backing, and can be downloaded.
+  await page.getByRole('button', { name: 'Listen back with the backing' }).click({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Stop listening' }).click({ timeout: 3000 });
+  const takeHref = await page.getByRole('link', { name: 'Download my take' }).getAttribute('href');
+  if (!takeHref?.startsWith('blob:')) fail(`the take should download from memory, got ${takeHref}`);
+  console.log('take: recorded, played back with the backing, downloadable');
   const atKey2 = await singAt(2);
   console.log('MIDI song score, key 0 (with backing):', atKey0, '| key +2:', atKey2);
   if (atKey0 < 90) fail(`imported A4 song should score ~100 at key 0, got ${atKey0}`);

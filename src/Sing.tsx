@@ -133,6 +133,7 @@ export function Sing({
     guide.current?.disconnect();
     guide.current = null;
     stopBacking();
+    if (recorder.current?.state === 'recording') recorder.current.stop(); // the take is ready once it has stopped
     setRunning(false);
     const sungTo = ctx.currentTime - startAt.current - latency;
     const sung = notes.filter((n) => n.t + n.dur <= sungTo);
@@ -179,16 +180,141 @@ export function Sing({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per round (the component is keyed by round)
   }, []);
 
+  // Recording your take (not in rooms): kept in memory for this screen only, never uploaded or saved by the app.
+  const canRecord = !party && typeof MediaRecorder !== 'undefined';
+  const [recordOn, setRecordOn] = useState(true);
+  const recorder = useRef<MediaRecorder | null>(null);
+  /** A take keeps what it was sung with, so listening back matches it even after key, speed or offset change. */
+  type Take = {
+    url: string;
+    buf: AudioBuffer | null;
+    voiceOffset: number;
+    ext: string;
+    withBacking: boolean;
+    backingFrom: number; // backing offset + drill shift used for the take
+    backing: number;
+    guide: number; // 0 = no guide was playing
+    notes: Note[];
+    end: number;
+  };
+  const [take, setTake] = useState<Take | null>(null);
+  const takeUrl = useRef<string | null>(null);
+  // Every new take (and leaving the screen) bumps this: a recording that finishes for an older one is thrown away.
+  const takeGen = useRef(0);
+  const clearTake = () => {
+    takeGen.current++;
+    if (takeUrl.current) URL.revokeObjectURL(takeUrl.current);
+    takeUrl.current = null;
+    setTake(null);
+  };
+  const playback = useRef<{ stop: () => void } | null>(null);
+  const [playingBack, setPlayingBack] = useState(false);
+  const stopPlayback = useCallback(() => {
+    playback.current?.stop();
+    playback.current = null;
+    setPlayingBack(false);
+  }, []);
+  useEffect(
+    () => () => {
+      takeGen.current++; // a recording still stopping is thrown away, not stored
+      if (recorder.current?.state === 'recording') recorder.current.stop();
+      playback.current?.stop();
+      if (takeUrl.current) URL.revokeObjectURL(takeUrl.current);
+    },
+    [],
+  );
+
+  function startRecording(songStart: number, withBacking: boolean, drillShift: number) {
+    const gen = takeGen.current;
+    const sungWith = { backingFrom: offset + drillShift, backing: backingLevel, guide: guideOn ? guideLevel : 0, notes, end };
+    let rec: MediaRecorder;
+    try {
+      rec = new MediaRecorder(engine.stream);
+    } catch {
+      return; // no recording on this device: singing still works
+    }
+    const chunks: Blob[] = [];
+    let recStart = ctx.currentTime;
+    rec.onstart = () => (recStart = ctx.currentTime);
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.onstop = async () => {
+      if (gen !== takeGen.current) return; // a newer take (or leaving) replaced this one
+      const blob = new Blob(chunks, { type: rec.mimeType });
+      if (blob.size === 0) return; // nothing was captured: no empty take to offer
+      let buf: AudioBuffer | null = null;
+      try {
+        buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      } catch {
+        /* playable by download only */
+      }
+      if (gen !== takeGen.current) return; // replaced while decoding
+      const url = URL.createObjectURL(blob);
+      takeUrl.current = url;
+      // Your voice for song time 0 reached the mic `latency` after the song started: skip that far into the recording.
+      const ext = /ogg/.test(rec.mimeType) ? 'ogg' : /mp4/.test(rec.mimeType) ? 'm4a' : 'webm';
+      setTake({ url, buf, voiceOffset: songStart + latency - recStart, ext, withBacking, ...sungWith });
+    };
+    rec.start();
+    recorder.current = rec;
+  }
+
+  function listenBack() {
+    if (!take?.buf) return;
+    stopPlayback();
+    const t0 = ctx.currentTime + 0.3;
+    const nodes: AudioScheduledSourceNode[] = [];
+    const out = ctx.createGain();
+    out.connect(ctx.destination);
+    const voice = ctx.createBufferSource();
+    voice.buffer = take.buf;
+    voice.connect(out);
+    const v = backingSchedule(t0, take.voiceOffset);
+    if (v.from < take.buf.duration) voice.start(v.when, v.from);
+    nodes.push(voice);
+    let length = take.buf.duration - take.voiceOffset;
+    if (take.withBacking && backingBuf) {
+      const music = ctx.createBufferSource();
+      music.buffer = backingBuf;
+      const g = ctx.createGain();
+      g.gain.value = take.backing;
+      music.connect(g).connect(out);
+      const b = backingSchedule(t0, take.backingFrom);
+      if (b.from < backingBuf.duration) music.start(b.when, b.from);
+      nodes.push(music);
+    } else if (take.guide > 0) {
+      const g = playNotes(ctx, take.notes, t0, take.guide); // the key and speed the take was sung in
+      g.disconnect();
+      g.connect(out);
+      length = Math.max(length, take.end);
+    }
+    const timer = setTimeout(() => stopPlayback(), (length + 1) * 1000);
+    playback.current = {
+      stop: () => {
+        clearTimeout(timer);
+        for (const n of nodes)
+          try {
+            n.stop();
+          } catch {
+            /* not started */
+          }
+        out.disconnect();
+      },
+    };
+    setPlayingBack(true);
+  }
+
   function go() {
+    stopPlayback();
+    clearTake(); // also when this take is not recorded: no old take under a new score
     frames.length = 0;
     setWaiting(false);
     setResult(null);
     startAt.current = ctx.currentTime + 0.5;
     guide.current = playNotes(ctx, notes, startAt.current, guideOn ? guideLevel : 0);
     stopBacking();
+    // A drill plays only its phrase (moved to 2 s): skip just as far into the backing file.
+    const drillShift = drill ? song.notes[drill.from].t - 2 : 0;
     if (backingBuf && backingOn && backingFits) {
-      // A drill plays only its phrase (moved to 2 s): skip just as far into the file.
-      const drillShift = drill ? song.notes[drill.from].t - 2 : 0;
       const { when, from } = backingSchedule(startAt.current, offset + drillShift);
       if (from < backingBuf.duration) {
         const src = ctx.createBufferSource();
@@ -200,6 +326,7 @@ export function Sing({
         backingNode.current = { src, gain };
       }
     }
+    if (canRecord && recordOn) startRecording(startAt.current, !!backingNode.current, drillShift);
     setRunning(true);
   }
 
@@ -226,6 +353,7 @@ export function Sing({
     </section>
   );
   const practise = (d: { from: number; to: number } | null) => {
+    stopPlayback(); // its Stop button goes with the results
     setDrill(d);
     setResult(null);
   };
@@ -290,6 +418,11 @@ export function Sing({
               onChange={(e) => setBackingOn(e.target.checked)}
             />{' '}
             Backing track
+          </label>
+        )}
+        {canRecord && (
+          <label>
+            <input type="checkbox" checked={recordOn} disabled={running} onChange={(e) => setRecordOn(e.target.checked)} /> Record my take
           </label>
         )}
         <label>
@@ -357,6 +490,25 @@ export function Sing({
           <div role="status">
             <h2>Score: {result.score.total} / 100</h2>
           </div>
+          {take && (
+            <p className="take" aria-live="polite">
+              Your take:{' '}
+              {take.buf ? (
+                playingBack ? (
+                  <button className="secondary" onClick={stopPlayback}>
+                    Stop listening
+                  </button>
+                ) : (
+                  <button onClick={listenBack}>Listen back{take.withBacking ? ' with the backing' : ''}</button>
+                )
+              ) : (
+                <small>this browser can’t play it back, but you can download it. </small>
+              )}{' '}
+              <a href={take.url} download={`${song.title} - my take.${take.ext}`}>
+                Download my take
+              </a>
+            </p>
+          )}
           {result.sung.length < notes.length && (
             <p>
               Stopped early: scored the first {result.sung.length} of {notes.length} notes.
