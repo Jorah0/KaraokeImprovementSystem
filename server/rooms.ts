@@ -16,6 +16,7 @@ type Room = {
   speed: number;
   phase: 'lobby' | 'singing';
   deadline: number; // when a running round is ended even if someone never reported
+  password: string; // '' = open; set by whoever opens the room, never sent to anyone
 };
 
 const SPEEDS = [0.5, 0.75, 0.9, 1];
@@ -53,7 +54,7 @@ export class Rooms {
   handle(id: string, raw: unknown): Out[] {
     const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     try {
-      if (m.type === 'join') return this.join(id, m.room, m.name);
+      if (m.type === 'join') return this.join(id, m.room, m.name, m.password);
       if (m.type === 'watch') return this.watch(id, m.room);
       const room = this.roomOf(id);
       if (!room) throw new Error('Join a room first.');
@@ -125,12 +126,16 @@ export class Rooms {
     if (set.size === 0) this.watchers.delete(code);
   }
 
-  private join(id: string, rawCode: unknown, rawName: unknown): Out[] {
+  private join(id: string, rawCode: unknown, rawName: unknown, rawPassword: unknown): Out[] {
     const code = roomCode(rawCode);
     const name = typeof rawName === 'string' ? rawName.trim() : '';
     if (!name || name.length > 24) throw new Error('Pick a name of 1 to 24 characters.');
+    const password = typeof rawPassword === 'string' ? rawPassword : '';
+    if (password.length > 40) throw new Error('The room password can be at most 40 characters.');
 
     let room = this.rooms.get(code);
+    if (room?.password && password !== room.password && this.where.get(id) !== code)
+      throw new Error(password ? 'Wrong room password.' : 'This room needs a password.');
     if (room && this.where.get(id) === code) return [{ to: id, msg: { type: 'welcome', id } }, ...this.state(room)]; // already here
     // Check the new room has space before leaving the current one, so a refused join leaves you where you were.
     if (room && room.players.length >= MAX_PLAYERS) throw new Error(`That room is full (${MAX_PLAYERS} singers).`);
@@ -138,7 +143,7 @@ export class Rooms {
     this.unwatch(id); // a singer is not also a spectator
     room = this.rooms.get(code); // leave() may have deleted an empty room
     if (!room) {
-      room = { code, host: id, players: [], song: null, key: 0, speed: 1, phase: 'lobby', deadline: 0 };
+      room = { code, host: id, players: [], song: null, key: 0, speed: 1, phase: 'lobby', deadline: 0, password };
       this.rooms.set(code, room);
     }
     room.players.push({ id, name, live: null, result: null, inRound: false });

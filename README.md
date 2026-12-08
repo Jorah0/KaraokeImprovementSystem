@@ -5,8 +5,12 @@ and sing against friends on your network. Runs on your PC; your voice never leav
 
 ## Get it running
 
-**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.2.0.exe` (installs for you only), or
-`release\KaraokeCoach-0.2.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
+**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.3.0.exe` (installs for you only), or
+`release\KaraokeCoach-0.3.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
+
+Both are signed with this PC's own certificate, `CN=Karaoke Coach` (made by the signing tool in `~/.claude`, key not
+exportable). Windows still shows its "unknown publisher" warning on other PCs: only a certificate from a public
+authority removes that. `npm run icon` redraws `build/icon.png` from `build/icon.svg`.
 
 **From source** (Node.js 22+, Chrome or Edge):
 
@@ -17,17 +21,23 @@ npm run dev        # then open http://localhost:5173, allow the mic, put on head
 
 ## What it does
 
-1. **Start microphone.** Your live note shows under "Your voice". Wear headphones so the mic hears only you.
-2. **Delay calibration**, once per headset and mic: clap or say "ta" on each of 10 beeps. The delay is saved;
-   nudge the slider if your dots still look early or late.
-3. **Vocal range**: slide from your lowest to your highest note for 10 seconds. Each song then suggests a key.
-4. **Songs**: two built in, or import your own: **MIDI** (`.mid`), **karaoke MIDI** (`.kar`, lyrics included) or
+The app has four tabs: **Songs**, **Pitch Pilot**, **Sing together** and **Settings**. The note you are singing is
+always shown at the top right.
+
+1. **Start microphone.** Wear headphones so the mic hears only you.
+2. **Settings**, once:
+   - **Microphone**: pick one; the level bar shows it hears you.
+   - **Delay**: clap or say "ta" on each of 10 beeps, or nudge the slider if your dots look early or late.
+   - **Vocal range**: slide from your lowest to your highest note for 10 seconds. Each song then suggests a key.
+   - **Scoring**: Easy (±100 cents), Normal (±50) or Strict (±25), and the guide melody volume.
+   - **Your data**: clear the score history, delete imported songs, or reset everything.
+3. **Songs**: two built in, or import your own: **MIDI** (`.mid`), **karaoke MIDI** (`.kar`, lyrics included) or
    **JSON** (format below). For MIDI you pick the melody track; it suggests one.
-5. **Sing**: blue bars are the notes, dots are you (green = within 50 cents, in any octave). Change the **key**
+4. **Sing**: blue bars are the notes, dots are you (green = within 50 cents, in any octave). Change the **key**
    (±12 semitones) and the **speed** (50–100%). At the end: your score, each note sharp or flat, your best and last
    scores, and **Practise weakest phrase** to drill the part you missed most.
-6. **Pitch Pilot** (minigame): steer a glider with your voice through gates labelled with notes.
-7. **Sing together**: one person hosts a room, everyone joins with the same room code, the host picks the song, and
+5. **Pitch Pilot** (minigame): steer a glider with your voice through gates labelled with notes.
+6. **Sing together**: one person hosts a room, everyone joins with the same room code, the host picks the song, and
    everyone sings it at the same time on their own PC. Live scores and a leaderboard show who is ahead.
 
 ## Singing together
@@ -36,6 +46,10 @@ npm run dev        # then open http://localhost:5173, allow the mic, put on head
   (`ws://192.168.x.x:8787`). Windows may ask to let Karaoke Coach through the firewall: allow it on private networks.
 - **Host without the app:** `npm run server` (port 8787; set `PORT` to change it).
 - **Join:** enter the host's address, your name and the room code. Up to 8 singers per room.
+- **Room password (optional):** whoever opens a room may set one; everyone after must type it. It is never shown or
+  sent to anyone. Watching a room (Hushfang on stream) needs no password: it only shows names and scores.
+- Rooms always score on Normal, whatever each singer chose in Settings.
+- Room traffic (names, scores, the password) travels unencrypted on your network: use rooms on networks you trust.
 
 Each singer is scored on their own PC; the room only passes on the song, the countdown and the scores. A round ends
 when everyone has a score, when the host presses **End round**, or 15 seconds after the song should have finished.

@@ -6,7 +6,7 @@ const BEHIND = 3; // seconds of past shown left of the playhead
 const AHEAD = 5;
 
 /** Scrolling piano-roll: target notes as bars, your pitch as dots (green within 50 cents). */
-export function Lane({ notes, frames, playhead }: { notes: Note[]; frames: Frame[]; playhead: () => number }) {
+export function Lane({ notes, frames, playhead, tolerance = 50 }: { notes: Note[]; frames: Frame[]; playhead: () => number; tolerance?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export function Lane({ notes, frames, playhead }: { notes: Note[]; frames: Frame
         const c = centsOff(f.hz, target);
         // Draw in the target's octave, so singing an octave down still lines up.
         const m = target + c / 100;
-        g.fillStyle = Math.abs(c) <= 50 ? '#4ade80' : '#fb923c';
+        g.fillStyle = Math.abs(c) <= tolerance ? '#4ade80' : '#fb923c';
         g.beginPath();
         g.arc(x(f.t), y(Number.isFinite(m) ? m : hzToMidi(f.hz)), 3, 0, Math.PI * 2);
         g.fill();
@@ -62,7 +62,7 @@ export function Lane({ notes, frames, playhead }: { notes: Note[]; frames: Frame
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [notes, frames, playhead]);
+  }, [notes, frames, playhead, tolerance]);
 
   return (
     <canvas

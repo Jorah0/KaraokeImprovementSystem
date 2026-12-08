@@ -41,7 +41,9 @@ class PitchProcessor extends AudioWorkletProcessor {
       if (this.filled === WINDOW) {
         const hz = detectPitch(this.buf, rate);
         const t = currentTime + i / sampleRate - WINDOW / 2 / rate; // centre of the window
-        this.port.postMessage({ type: 'pitch', t, hz });
+        let sum = 0;
+        for (let k = 0; k < WINDOW; k++) sum += this.buf[k] * this.buf[k];
+        this.port.postMessage({ type: 'pitch', t, hz, level: Math.sqrt(sum / WINDOW) }); // level: RMS, for the mic meter
         this.buf.copyWithin(0, HOP);
         this.filled = WINDOW - HOP;
       }

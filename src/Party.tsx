@@ -5,7 +5,7 @@ import type { Range } from './progress';
 import { Sing, type PartyPlayer } from './Sing';
 import { signed, store } from './ui';
 
-export type PartyJoin = { url: string; name: string; code: string };
+export type PartyJoin = { url: string; name: string; code: string; password: string };
 
 declare global {
   interface Window {
@@ -18,10 +18,12 @@ type RoomState = { code: string; host: string; phase: 'lobby' | 'singing'; playe
 const randomCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
 
 /** "Sing together" on the home screen: where the room server is, who you are, which room. */
-export function JoinParty({ onJoin }: { onJoin: (j: PartyJoin) => void }) {
-  const [url, setUrl] = useState(() => store.get('kc.partyUrl') ?? 'ws://localhost:8787');
-  const [name, setName] = useState(() => store.get('kc.name') ?? '');
-  const [code, setCode] = useState(randomCode);
+export function JoinParty({ onJoin, initial }: { onJoin: (j: PartyJoin) => void; initial?: PartyJoin | null }) {
+  // After leaving a room (e.g. a wrong password) the form keeps what was typed, so only the mistake needs fixing.
+  const [url, setUrl] = useState(() => initial?.url || store.get('kc.partyUrl') || 'ws://localhost:8787');
+  const [name, setName] = useState(() => initial?.name ?? store.get('kc.name') ?? '');
+  const [code, setCode] = useState(() => initial?.code ?? randomCode());
+  const [password, setPassword] = useState(initial?.password ?? ''); // kept in memory only, never stored
   const [hosting, setHosting] = useState<string[] | null>(null);
   const [hostError, setHostError] = useState('');
 
@@ -37,8 +39,8 @@ export function JoinParty({ onJoin }: { onJoin: (j: PartyJoin) => void }) {
   }
 
   return (
-    <section aria-label="Sing together">
-      <h2>Sing together</h2>
+    <section aria-label="Sing together" className="panel">
+      <h1>Sing together</h1>
       <p>
         One person hosts a room server and shares its address
         {window.karaokeHost ? '' : <> (in a browser: run <code>npm run server</code>)</>}. Everyone joins the same room
@@ -64,7 +66,7 @@ export function JoinParty({ onJoin }: { onJoin: (j: PartyJoin) => void }) {
           e.preventDefault();
           store.set('kc.partyUrl', url.trim());
           store.set('kc.name', name.trim());
-          onJoin({ url: url.trim(), name: name.trim(), code: code.trim().toUpperCase() });
+          onJoin({ url: url.trim(), name: name.trim(), code: code.trim().toUpperCase(), password });
         }}
       >
         <label>
@@ -77,6 +79,10 @@ export function JoinParty({ onJoin }: { onJoin: (j: PartyJoin) => void }) {
           Room code{' '}
           <input value={code} onChange={(e) => setCode(e.target.value)} required pattern="[A-Za-z0-9]{4,8}" title="4 to 8 letters or digits" />
         </label>
+        <label>
+          Room password (optional){' '}
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={40} autoComplete="off" />
+        </label>
         <button type="submit">Join room</button>
       </form>
     </section>
@@ -88,12 +94,14 @@ export function Party({
   engine,
   latency,
   range,
+  guide,
   join,
   onExit,
 }: {
   engine: Engine;
   latency: number;
   range: Range | null;
+  guide: number;
   join: PartyJoin;
   onExit: () => void;
 }) {
@@ -119,7 +127,7 @@ export function Party({
     socket.current = ws;
     ws.onopen = () => {
       setStatus('open');
-      ws.send(JSON.stringify({ type: 'join', room: join.code, name: join.name }));
+      ws.send(JSON.stringify({ type: 'join', room: join.code, name: join.name, ...(join.password ? { password: join.password } : {}) }));
     };
     ws.onclose = () => setStatus('closed');
     ws.onmessage = (e) => {
@@ -168,6 +176,7 @@ export function Party({
         song={shared.song}
         latency={latency}
         range={range}
+        guide={guide}
         onDone={() => setRound(null)}
         party={{
           startIn: round.startIn,
@@ -188,7 +197,7 @@ export function Party({
       <h1>Room {room?.code ?? join.code.toUpperCase()}</h1>
       <p role="status">
         {status === 'connecting' && `Connecting to ${join.url}…`}
-        {status === 'open' && !room && 'Joining…'}
+        {status === 'open' && !room && !error && 'Joining…'}
         {status === 'closed' && `Not connected to ${join.url}. Check the address and that the room server is running.`}
       </p>
       {error && <p role="alert" className="error">{error}</p>}

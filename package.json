@@ -4,7 +4,7 @@
   "description": "Sing along, see your pitch note by note, play Pitch Pilot and sing with friends.",
   "author": "Karaoke Coach",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "electron/main.mjs",
   "scripts": {
@@ -17,14 +17,19 @@
     "e2e": "vite build && node scripts/e2e.mjs",
     "server": "node server/main.ts",
     "app": "vite build && npm run build:server && electron .",
-    "dist:win": "npm run verify && npm run build:server && electron-builder --win nsis portable"
+    "dist:win": "npm run verify && npm run build:server && node scripts/dist-win.mjs",
+    "icon": "node scripts/make-icon.mjs"
   },
   "build": {
     "appId": "local.karaokecoach.app",
     "productName": "Karaoke Coach",
     "directories": { "output": "release" },
     "files": ["dist/**", "dist-server/**", "electron/**", "package.json"],
-    "win": { "target": ["nsis", "portable"] },
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "build/icon.png",
+      "signtoolOptions": { "sign": "scripts/sign.cjs", "signingHashAlgorithms": ["sha256"] }
+    },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
     "portable": { "artifactName": "KaraokeCoach-${version}-portable.exe" }
   },

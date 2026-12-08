@@ -1,22 +1,41 @@
 import workletUrl from './pitch-worklet.ts?worker&url';
 import type { Note } from '../songs';
 
-export type AudioMsg = { type: 'pitch'; t: number; hz: number | null } | { type: 'onset'; t: number };
+export type AudioMsg = { type: 'pitch'; t: number; hz: number | null; level: number } | { type: 'onset'; t: number };
 
 export type Engine = {
   ctx: AudioContext;
+  /** The chosen microphone was not found, so the system default is used instead. */
+  fellBack: boolean;
   /** Subscribe to pitch frames and onsets; returns an unsubscribe function. */
   listen(fn: (m: AudioMsg) => void): () => void;
   stop(): void;
 };
 
-/** Opens the mic (raw: no echo cancel, noise suppression or auto gain, which all bend pitch) and starts the worklet. */
-export async function startEngine(): Promise<Engine> {
+/** Microphones this browser can use. Names show only once the mic was allowed. */
+export async function listMics(): Promise<{ id: string; label: string }[]> {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices.filter((d) => d.kind === 'audioinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+}
+
+/**
+ * Opens the mic (raw: no echo cancel, noise suppression or auto gain, which all bend pitch) and starts the worklet.
+ * `micId` picks a microphone; if it is gone (unplugged), the system default is used and `fellBack` says so.
+ */
+export async function startEngine(micId = ''): Promise<Engine> {
   if (typeof AudioWorkletNode === 'undefined' || !navigator.mediaDevices?.getUserMedia)
     throw new Error('This browser cannot do live audio. Use a current Chrome or Edge.');
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-  });
+  const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  let fellBack = false;
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...raw, deviceId: { exact: micId } } : raw });
+  } catch (e) {
+    const name = (e as Error).name;
+    if (!micId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: raw });
+    fellBack = true;
+  }
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   let node: AudioWorkletNode;
   try {
@@ -34,6 +53,7 @@ export async function startEngine(): Promise<Engine> {
   node.port.onmessage = (e: MessageEvent<AudioMsg>) => listeners.forEach((fn) => fn(e.data));
   return {
     ctx,
+    fellBack,
     listen(fn) {
       listeners.add(fn);
       return () => void listeners.delete(fn);

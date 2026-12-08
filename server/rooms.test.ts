@@ -134,6 +134,42 @@ describe('Rooms', () => {
     expect(last(r.handle('y', { type: 'join', room: 'HOME2', name: 'Y' }), 'x', 'room').players.map((p: any) => p.name)).toEqual(['X']);
   });
 
+  describe('room password', () => {
+    it('is set by whoever opens the room, and needed by everyone after', () => {
+      const r = new Rooms();
+      r.handle('a', { type: 'join', room: 'LOCK', name: 'Ann', password: 'tea' });
+      expect(last(r.handle('b', { type: 'join', room: 'LOCK', name: 'Bob' }), 'b', 'error').message).toMatch(/password/);
+      expect(last(r.handle('c', { type: 'join', room: 'LOCK', name: 'Cy', password: 'TEA' }), 'c', 'error').message).toMatch(/password/);
+      expect(last(r.handle('d', { type: 'join', room: 'LOCK', name: 'Di', password: 'tea' }), 'd', 'room').players).toHaveLength(2);
+    });
+
+    it('a room without one stays open, and watching never needs one', () => {
+      const r = new Rooms();
+      r.handle('a', { type: 'join', room: 'OPEN', name: 'Ann' });
+      expect(last(r.handle('b', { type: 'join', room: 'OPEN', name: 'Bob', password: 'anything' }), 'b', 'room').players).toHaveLength(2);
+      r.handle('c', { type: 'join', room: 'LOCK', name: 'Cy', password: 'tea' });
+      expect(last(r.handle('w', { type: 'watch', room: 'LOCK' }), 'w', 'room').players).toHaveLength(1);
+    });
+
+    it('is gone with the room: the next one to open it chooses again', () => {
+      const r = new Rooms();
+      r.handle('a', { type: 'join', room: 'LOCK', name: 'Ann', password: 'tea' });
+      r.leave('a');
+      expect(last(r.handle('b', { type: 'join', room: 'LOCK', name: 'Bob' }), 'b', 'room').players).toHaveLength(1);
+    });
+
+    it('is never sent to anyone', () => {
+      const r = new Rooms();
+      const outs = r.handle('a', { type: 'join', room: 'LOCK', name: 'Ann', password: 'tea' });
+      expect(JSON.stringify(outs)).not.toContain('tea');
+    });
+
+    it('is at most 40 characters', () => {
+      const r = new Rooms();
+      expect(last(r.handle('a', { type: 'join', room: 'LOCK', name: 'Ann', password: 'x'.repeat(41) }), 'a', 'error').message).toMatch(/password/);
+    });
+  });
+
   describe('watchers (spectators such as a stream overlay)', () => {
     it('see the singers and live scores without becoming a singer', () => {
       const { r } = room();

@@ -21,6 +21,13 @@ export const store = {
       /* blocked or full: the value just isn't remembered */
     }
   },
+  remove(key: string) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* blocked: nothing was stored either */
+    }
+  },
 };
 
 export const history = () => readHistory(store.get('kc.history'));

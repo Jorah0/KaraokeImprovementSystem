@@ -41,6 +41,7 @@ try {
   console.log('app tuner:', reading);
   if (!/^A3/.test(reading ?? '')) fail(`tuner should read A3, got "${reading}"`);
 
+  await page.getByRole('button', { name: 'Sing together', exact: true }).click();
   await page.getByRole('button', { name: 'Host a room on this PC' }).click();
   await page.getByText(/^Hosting\./).waitFor({ timeout: 5000 });
   console.log('app hosting:', (await page.getByText(/^Hosting\./).textContent()).slice(0, 120));

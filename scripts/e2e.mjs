@@ -71,12 +71,18 @@ try {
   console.log('tuner:', reading);
   if (!/^A3/.test(reading ?? '')) fail(`tuner should read A3, got "${reading}"`);
 
-  // Phase 3: the range finder hears the steady A3.
+  // First visit: the Songs page asks to calibrate. Settings: the mic meter moves, the range finder hears the A3.
+  await page.getByText('First time here?').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.waitForFunction(() => Number(document.querySelector('[role=meter]')?.getAttribute('aria-valuenow')) > 20, null, { timeout: 5000 });
+  console.log('settings: mic meter level', await page.getByRole('meter').getAttribute('aria-valuenow'));
   await page.getByRole('button', { name: 'Measure my range' }).click();
   await page.getByText('Your range: A3 – A3').waitFor({ timeout: 15000 });
   console.log('range: A3 – A3');
 
-  await page.getByRole('slider').fill('0'); // fake mic has no real delay
+  await page.getByRole('slider', { name: /Delay/ }).fill('0'); // fake mic has no real delay
+  await page.getByRole('button', { name: 'Songs', exact: true }).click();
+  if (await page.getByText('First time here?').count()) fail('the calibrate reminder should go once the delay is set');
   await page.locator('li', { hasText: 'Warm-up' }).getByRole('button', { name: 'Sing' }).click();
   await page.getByRole('button', { name: 'Start' }).click();
   const heading = page.getByRole('heading', { name: /Score:/ });
@@ -114,7 +120,7 @@ try {
 
   // Minigame: Pitch Pilot hears the voice and judges gates as they pass.
   await page.getByRole('button', { name: 'Back to songs' }).click();
-  await page.getByRole('button', { name: 'Play Pitch Pilot' }).click();
+  await page.getByRole('button', { name: 'Pitch Pilot', exact: true }).click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForTimeout(15000);
   const hud = await page.locator('.hud').textContent();
@@ -123,26 +129,34 @@ try {
   console.log('pitch pilot hud:', hud.trim());
   if (!/You: A3/.test(hud)) fail('Pitch Pilot should hear the A3 voice');
   if (pilotScore + livesLost < 2) fail(`Pitch Pilot should have judged at least 2 gates in 15 s, got ${pilotScore} passed / ${livesLost} crashed`);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
 
   // Sing together: two players in one room through the real room server.
   const rooms = startRoomServer(8798, '127.0.0.1');
   await rooms.ready;
   try {
-    const join = async (p, name) => {
+    const join = async (p, name, password) => {
       await p.goto('http://localhost:4317/');
       await p.getByRole('button', { name: 'Start microphone' }).click();
+      await p.getByRole('button', { name: 'Sing together', exact: true }).click();
       await p.getByLabel('Server').fill('ws://127.0.0.1:8798');
       await p.getByLabel('Your name').fill(name);
       await p.getByLabel('Room code').fill('E2E1');
+      await p.getByLabel('Room password (optional)').fill(password);
       await p.getByRole('button', { name: 'Join room' }).click();
     };
     const bob = await context.newPage();
     bob.on('pageerror', (e) => errors.push(`bob: ${e.message}`));
-    await join(page, 'Ann');
+    await join(page, 'Ann', 'tea'); // Ann opens the room with a password
     await page.getByText('Ann (you) · host').waitFor({ timeout: 5000 });
-    await join(bob, 'Bob');
+    await join(bob, 'Bob', 'cake'); // wrong password: refused, and the form keeps the code to try again
+    await bob.getByText('Wrong room password.').waitFor({ timeout: 5000 });
+    await bob.getByRole('button', { name: 'Leave room' }).click();
+    if ((await bob.getByLabel('Room code').inputValue()) !== 'E2E1') fail('the room code should survive a wrong password');
+    await bob.getByLabel('Room password (optional)').fill('tea');
+    await bob.getByRole('button', { name: 'Join room' }).click();
     await page.getByText('Bob', { exact: false }).last().waitFor({ timeout: 5000 });
+    console.log('room password: wrong one refused, form kept, right one let in');
     await page.getByLabel('Song').selectOption({ label: 'four-as' });
     await page.getByRole('button', { name: 'Share song' }).click();
     await bob.getByText(/four-as · key 0/).waitFor({ timeout: 5000 });

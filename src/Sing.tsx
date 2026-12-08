@@ -29,6 +29,8 @@ export function Sing({
   range,
   onDone,
   party,
+  tolerance = 50,
+  guide: guideLevel = 0.12,
 }: {
   engine: Engine;
   song: Song;
@@ -36,6 +38,10 @@ export function Sing({
   range: Range | null;
   onDone: () => void;
   party?: PartyLink;
+  /** Cents off that still count as on the note (Settings: strictness). */
+  tolerance?: number;
+  /** Guide melody gain (Settings: guide volume). */
+  guide?: number;
 }) {
   const { ctx } = engine;
   const link = useRef(party);
@@ -74,7 +80,7 @@ export function Sing({
     setRunning(false);
     const sungTo = ctx.currentTime - startAt.current - latency;
     const sung = notes.filter((n) => n.t + n.dur <= sungTo);
-    const score = sung.length ? scoreSong(sung, frames) : { total: 0, perNote: [] };
+    const score = sung.length ? scoreSong(sung, frames, tolerance) : { total: 0, perNote: [] };
     setResult({ score, sung });
     link.current?.onResult(score.total);
     if (!drill && sung.length === notes.length) {
@@ -83,7 +89,7 @@ export function Sing({
       store.set('kc.history', JSON.stringify(h));
       setPast(h[song.id]);
     }
-  }, [ctx, latency, notes, frames, drill, song, transpose, speed]);
+  }, [ctx, latency, notes, frames, drill, song, transpose, speed, tolerance]);
 
   useEffect(() => {
     if (!running) return;
@@ -92,14 +98,14 @@ export function Sing({
     // In a room, share the running score of the notes finished so far once a second.
     const live = setInterval(() => {
       const done = notes.filter((n) => n.t + n.dur <= playhead());
-      if (done.length) link.current?.onLive(scoreSong(done, frames).total);
+      if (done.length) link.current?.onLive(scoreSong(done, frames, tolerance).total);
     }, 1000);
     return () => {
       off();
       clearInterval(timer);
       clearInterval(live);
     };
-  }, [running, engine, frames, latency, playhead, end, finish, notes]);
+  }, [running, engine, frames, latency, playhead, end, finish, notes, tolerance]);
 
   useEffect(() => () => guide.current?.disconnect(), []);
 
@@ -116,13 +122,13 @@ export function Sing({
     setWaiting(false);
     setResult(null);
     startAt.current = ctx.currentTime + 0.5;
-    guide.current = playNotes(ctx, notes, startAt.current, guideOn ? 0.12 : 0);
+    guide.current = playNotes(ctx, notes, startAt.current, guideOn ? guideLevel : 0);
     setRunning(true);
   }
 
   function toggleGuide(on: boolean) {
     setGuideOn(on);
-    if (guide.current) guide.current.gain.value = on ? 0.12 : 0;
+    if (guide.current) guide.current.gain.value = on ? guideLevel : 0;
   }
 
   const weak = result && !drill && !party ? weakestPhrase(result.sung, result.score.perNote.map((p) => p.hit)) : null;
@@ -178,7 +184,7 @@ export function Sing({
           </button>
         </p>
       )}
-      <Lane notes={notes} frames={frames} playhead={playhead} />
+      <Lane notes={notes} frames={frames} playhead={playhead} tolerance={tolerance} />
       <div className="controls">
         {running ? (
           <button onClick={finish}>Stop</button>
@@ -186,7 +192,7 @@ export function Sing({
           !party && <button onClick={go}>{result ? 'Sing again' : 'Start'}</button>
         )}
         <label>
-          <input type="checkbox" checked={guideOn} onChange={(e) => toggleGuide(e.target.checked)} /> Guide melody
+          <input type="checkbox" checked={guideOn && guideLevel > 0} disabled={guideLevel === 0} onChange={(e) => toggleGuide(e.target.checked)} /> Guide melody{guideLevel === 0 && ' (volume 0 in Settings)'}
         </label>
         <label>
           Key{' '}
