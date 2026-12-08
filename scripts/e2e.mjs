@@ -23,6 +23,18 @@ function wav(path, hz, seconds, sr = 48000) {
   writeFileSync(path, b);
 }
 
+/** A quiet sine tone as a WAV file, used as a backing track. */
+function wavBuffer(hz, seconds, amp, sr = 48000) {
+  const n = sr * seconds;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(amp * 32767 * Math.sin((2 * Math.PI * hz * i) / sr)), 44 + i * 2);
+  return b;
+}
+
 /** A format-0 MIDI file: four A4 quarter notes at 120 bpm. */
 function fourAs() {
   const ev = [0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20];
@@ -103,20 +115,40 @@ try {
 
   // Phase 2: import a MIDI of four A4 notes; the A3 "voice" should hit them, and miss once moved up 2 semitones.
   await page.getByRole('button', { name: 'Back to songs' }).click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'four-as.mid', mimeType: 'audio/midi', buffer: fourAs() });
+  await page.getByLabel('Song file').setInputFiles({ name: 'four-as.mid', mimeType: 'audio/midi', buffer: fourAs() });
   await page.getByRole('button', { name: 'Add song' }).click();
+
+  // Music: a pasted Spotify link (no https://) is labelled and kept; "Find on" searches by title; a backing track attaches.
+  await page.getByRole('button', { name: 'Music for four-as' }).click();
+  await page.getByLabel('Link to add').fill('open.spotify.com/track/abc123');
+  await page.getByRole('button', { name: 'Add link' }).click();
+  const spotifyLink = page.locator('.links a', { hasText: 'Spotify' });
+  if ((await spotifyLink.getAttribute('href')) !== 'https://open.spotify.com/track/abc123') fail('the pasted Spotify link should be kept, with https://');
+  const findHref = await page.locator('.find a', { hasText: 'Spotify' }).getAttribute('href');
+  if (findHref !== 'https://open.spotify.com/search/four-as') fail(`Find on Spotify should search the title, got ${findHref}`);
+  await page.getByLabel('Backing audio file').setInputFiles({ name: 'backing.wav', mimeType: 'audio/wav', buffer: wavBuffer(330, 6, 0.05) });
+  await page.getByText(/Backing track “backing.wav” attached/).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Close' }).click();
+  if (!(await page.locator('li', { hasText: 'four-as' }).getByText(/backing track/).count())) fail('the song card should show it has a backing track');
+  console.log('music: Spotify link kept and labelled, find-on link right, backing track attached');
+
   await page.getByRole('button', { name: 'Sing four-as' }).click();
+  await page.getByRole('checkbox', { name: 'Backing track' }).waitFor({ timeout: 5000 });
+  await page.getByLabel(/Backing starts at/).waitFor({ timeout: 5000 }); // decoded and ready, with its offset control
+  if (!(await page.getByRole('checkbox', { name: 'Backing track' }).isChecked())) fail('the backing track should be on by default');
   const singAt = async (key) => {
     await page.getByLabel('Key').selectOption(String(key));
     await page.getByRole('button', { name: /^(Start|Sing again)$/ }).click();
     await page.getByRole('button', { name: 'Sing again' }).waitFor({ timeout: 20000 });
     return Number((await heading.textContent()).match(/\d+/)[0]);
   };
-  const atKey0 = await singAt(0);
+  const atKey0 = await singAt(0); // with the backing playing
   const atKey2 = await singAt(2);
-  console.log('MIDI song score, key 0:', atKey0, '| key +2:', atKey2);
+  console.log('MIDI song score, key 0 (with backing):', atKey0, '| key +2:', atKey2);
   if (atKey0 < 90) fail(`imported A4 song should score ~100 at key 0, got ${atKey0}`);
   if (atKey2 > 10) fail(`transposed +2 it should score ~0, got ${atKey2}`);
+  await page.getByText(/off for this take/).waitFor({ timeout: 3000 }); // transposed: the backing says why it is off
+  await page.getByLabel('Key').selectOption('0');
 
   // Minigame: Pitch Pilot hears the voice and judges gates as they pass.
   await page.getByRole('button', { name: 'Back to songs' }).click();

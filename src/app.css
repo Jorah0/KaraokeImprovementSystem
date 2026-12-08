@@ -137,3 +137,16 @@ code { background: var(--bg); padding: 0.1rem 0.35rem; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Music: links and backing tracks */
+.music h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
+.links { list-style: none; padding: 0; margin: 0 0 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.links li { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+a { color: #9db4ff; }
+a:focus-visible { outline: 3px solid var(--ok); outline-offset: 2px; }
+.find a, .listen a { margin-right: 0.75rem; }
+.inline-form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.inline-form input { min-width: 18rem; flex: 1; }
+.backing-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.backing-line { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: -0.25rem 0 1rem; color: var(--muted); }
+.backing-line input[type='number'] { width: 6rem; font: inherit; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }

@@ -7,7 +7,7 @@ import { JoinParty, Party, type PartyJoin } from './Party';
 import { PitchPilot } from './game/PitchPilot';
 import { Library } from './Library';
 import { SettingsPage } from './SettingsPage';
-import { guideGain, parsePrefs, TOLERANCE, type Prefs } from './settings';
+import { backingGain, guideGain, parsePrefs, TOLERANCE, type Prefs } from './settings';
 import { noteName, store } from './ui';
 import type { Range } from './progress';
 import { Logo } from './Logo';
@@ -56,9 +56,9 @@ export function App() {
   const [lastJoin, setLastJoin] = useState<PartyJoin | null>(null); // the form keeps it after leaving (e.g. a wrong password)
   const startRequest = useRef(0);
 
-  useEffect(() => store.set('kc.latency', String(latencyMs)), [latencyMs]);
-  useEffect(() => store.set('kc.range', JSON.stringify(range)), [range]);
-  useEffect(() => store.set('kc.settings', JSON.stringify(prefs)), [prefs]);
+  useEffect(() => void store.set('kc.latency', String(latencyMs)), [latencyMs]);
+  useEffect(() => void store.set('kc.range', JSON.stringify(range)), [range]);
+  useEffect(() => void store.set('kc.settings', JSON.stringify(prefs)), [prefs]);
   useEffect(() => () => engine?.stop(), [engine]); // a replaced engine (other mic) is stopped too
 
   async function start(micId = prefs.micId) {
@@ -130,6 +130,7 @@ export function App() {
         range={range}
         tolerance={TOLERANCE[prefs.strictness]}
         guide={guideGain(prefs)}
+        backing={backingGain(prefs)}
         onDone={() => setSong(null)}
       />
     );
@@ -140,6 +141,7 @@ export function App() {
         latency={latencyMs / 1000}
         range={range}
         guide={guideGain(prefs)}
+        backing={backingGain(prefs)}
         join={party}
         onExit={() => {
           setLastJoin(party);

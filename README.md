@@ -5,8 +5,8 @@ and sing against friends on your network. Runs on your PC; your voice never leav
 
 ## Get it running
 
-**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.3.0.exe` (installs for you only), or
-`release\KaraokeCoach-0.3.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
+**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.4.0.exe` (installs for you only), or
+`release\KaraokeCoach-0.4.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
 
 Both are signed with this PC's own certificate, `CN=Karaoke Coach` (made by the signing tool in `~/.claude`, key not
 exportable). Windows still shows its "unknown publisher" warning on other PCs: only a certificate from a public
@@ -56,6 +56,24 @@ when everyone has a score, when the host presses **End round**, or 15 seconds af
 
 **On stream with Hushfang:** Hushfang can watch a room as a spectator and show the singers and scores in OBS (a List UI
 element that follows "the Karaoke Coach singers"). See Hushfang's UI_ELEMENTS_GUIDE.md, "Karaoke Coach scores on stream".
+
+## Music: links and backing tracks
+
+Each song card has a **Music** button:
+
+- **Links to the original.** Paste a link from Spotify, YouTube, Apple Music, SoundCloud or any site; it is labelled
+  by its site and opens in your browser or music app. **Find it on** searches Spotify, YouTube and Apple Music for the
+  song's title. The singing screen shows a song's links under its title.
+- **Backing track.** Attach your own audio file (MP3, WAV, OGG, M4A; up to 25 MB and 15 minutes). It plays in time with the notes
+  while you sing, at the **Backing track volume** from Settings. If it starts early or late, set **Backing starts at**
+  on the singing screen (the second of the file that plays when the song starts; ±0.1 s buttons); it is saved per
+  song. It plays only at 100% speed in the original key: for a slowed or transposed take it is turned off, and says so.
+
+Links and backing details are kept in the browser or app on this PC; the audio files in its own database.
+
+**Why not Spotify's API?** Spotify's Developer Policy (developer.spotify.com/policy, May 2025) forbids syncing its
+recordings with visuals (III.6), overlapping them with other audio such as the guide melody (III.7) and using its API
+in games (III.2). So Karaoke Coach never plays or reads Spotify content; it only links to it.
 
 ## Song files
 

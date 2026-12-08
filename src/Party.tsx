@@ -95,6 +95,7 @@ export function Party({
   latency,
   range,
   guide,
+  backing,
   join,
   onExit,
 }: {
@@ -102,6 +103,7 @@ export function Party({
   latency: number;
   range: Range | null;
   guide: number;
+  backing: number;
   join: PartyJoin;
   onExit: () => void;
 }) {
@@ -177,6 +179,7 @@ export function Party({
         latency={latency}
         range={range}
         guide={guide}
+        backing={backing}
         onDone={() => setRound(null)}
         party={{
           startIn: round.startIn,

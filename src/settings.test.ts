@@ -9,12 +9,12 @@ describe('parsePrefs', () => {
   });
 
   it('keeps every valid value', () => {
-    const p = { micId: 'abc123', strictness: 'strict', guideVolume: 75, calibrated: true };
+    const p = { micId: 'abc123', strictness: 'strict', guideVolume: 75, backingVolume: 60, calibrated: true };
     expect(parsePrefs(JSON.stringify(p))).toEqual(p);
   });
 
   it('replaces only the bad values with defaults', () => {
-    const p = parsePrefs(JSON.stringify({ micId: 42, strictness: 'brutal', guideVolume: 300, calibrated: 'yes' }));
+    const p = parsePrefs(JSON.stringify({ micId: 42, strictness: 'brutal', guideVolume: 300, backingVolume: -1, calibrated: 'yes' }));
     expect(p).toEqual(DEFAULT_PREFS);
     expect(parsePrefs(JSON.stringify({ guideVolume: 0, strictness: 'easy' }))).toMatchObject({ guideVolume: 0, strictness: 'easy' });
   });

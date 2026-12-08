@@ -14,11 +14,13 @@ export const store = {
       return null;
     }
   },
-  set(key: string, value: string) {
+  /** false: blocked or full, so the value is not remembered. */
+  set(key: string, value: string): boolean {
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch {
-      /* blocked or full: the value just isn't remembered */
+      return false;
     }
   },
   remove(key: string) {

@@ -6,6 +6,8 @@ import { arrange } from './arrange';
 import { Lane } from './Lane';
 import { addResult, suggestTranspose, weakestPhrase, type Range } from './progress';
 import { history, noteName, signed, songLength, store } from './ui';
+import { backingSchedule, MAX_OFFSET } from './music';
+import { decodedBacking, getBackingMeta, getLinks, setBackingMeta } from './musicStore';
 
 const SPEEDS = [0.5, 0.75, 0.9, 1];
 
@@ -31,6 +33,7 @@ export function Sing({
   party,
   tolerance = 50,
   guide: guideLevel = 0.12,
+  backing: backingLevel = 0.8,
 }: {
   engine: Engine;
   song: Song;
@@ -42,6 +45,8 @@ export function Sing({
   tolerance?: number;
   /** Guide melody gain (Settings: guide volume). */
   guide?: number;
+  /** Backing track gain (Settings: backing volume). */
+  backing?: number;
 }) {
   const { ctx } = engine;
   const link = useRef(party);
@@ -71,12 +76,63 @@ export function Sing({
   const startAt = useRef(0);
   const guide = useRef<GainNode | null>(null);
   const [running, setRunning] = useState(false);
+
+  // Your own backing track for this song, if one is attached (Songs → Music).
+  const links = useMemo(() => getLinks(song.id), [song.id]);
+  const backingMeta = useMemo(() => getBackingMeta(song.id), [song.id]);
+  const [backingBuf, setBackingBuf] = useState<AudioBuffer | null>(null);
+  const [backingState, setBackingState] = useState<'none' | 'loading' | 'ready' | 'error'>(backingMeta ? 'loading' : 'none');
+  const [backingOn, setBackingOn] = useState(true);
+  const [offset, setOffset] = useState(backingMeta?.offset ?? 0);
+  const backingNode = useRef<{ src: AudioBufferSourceNode; gain: GainNode } | null>(null);
+  // ponytail: plain playback cannot change speed or key without changing pitch; time-stretching would lift this.
+  const backingFits = transpose === 0 && speed === 1;
+  useEffect(() => {
+    if (!backingMeta) return;
+    let live = true;
+    decodedBacking(song.id, ctx) // cached: a room's next round does not decode it again
+      .then((buf) => {
+        if (!buf) throw new Error('missing');
+        if (!live) return;
+        setBackingBuf(buf);
+        setBackingState('ready');
+      })
+      .catch(() => live && setBackingState('error'));
+    return () => {
+      live = false;
+    };
+  }, [song.id, backingMeta, ctx]);
+  const stopBacking = useCallback(() => {
+    const b = backingNode.current;
+    backingNode.current = null;
+    if (!b) return;
+    try {
+      b.src.stop();
+    } catch {
+      /* never started (it began after the song ended) */
+    }
+    b.gain.disconnect();
+  }, []);
+  const [offsetText, setOffsetText] = useState(String(offset)); // what is typed; saved on Enter or leaving the box
+  function changeOffset(v: number) {
+    if (!Number.isFinite(v)) return;
+    const o = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(v * 10) / 10));
+    setOffset(o);
+    setOffsetText(String(o));
+    if (backingMeta) setBackingMeta(song.id, { ...backingMeta, offset: o });
+  }
+  function commitOffset() {
+    const v = Number(offsetText);
+    if (offsetText.trim() === '' || !Number.isFinite(v)) setOffsetText(String(offset)); // half-typed: keep the old value
+    else changeOffset(v);
+  }
   const playhead = useCallback(() => (running ? ctx.currentTime - startAt.current - latency : 0), [ctx, latency, running]);
   const end = songLength(notes);
 
   const finish = useCallback(() => {
     guide.current?.disconnect();
     guide.current = null;
+    stopBacking();
     setRunning(false);
     const sungTo = ctx.currentTime - startAt.current - latency;
     const sung = notes.filter((n) => n.t + n.dur <= sungTo);
@@ -89,7 +145,7 @@ export function Sing({
       store.set('kc.history', JSON.stringify(h));
       setPast(h[song.id]);
     }
-  }, [ctx, latency, notes, frames, drill, song, transpose, speed, tolerance]);
+  }, [ctx, latency, notes, frames, drill, song, transpose, speed, tolerance, stopBacking]);
 
   useEffect(() => {
     if (!running) return;
@@ -107,7 +163,13 @@ export function Sing({
     };
   }, [running, engine, frames, latency, playhead, end, finish, notes, tolerance]);
 
-  useEffect(() => () => guide.current?.disconnect(), []);
+  useEffect(
+    () => () => {
+      guide.current?.disconnect();
+      stopBacking(); // leaving mid-song: the music stops too
+    },
+    [stopBacking],
+  );
 
   // In a room the round starts itself when the shared countdown ends.
   useEffect(() => {
@@ -123,6 +185,21 @@ export function Sing({
     setResult(null);
     startAt.current = ctx.currentTime + 0.5;
     guide.current = playNotes(ctx, notes, startAt.current, guideOn ? guideLevel : 0);
+    stopBacking();
+    if (backingBuf && backingOn && backingFits) {
+      // A drill plays only its phrase (moved to 2 s): skip just as far into the file.
+      const drillShift = drill ? song.notes[drill.from].t - 2 : 0;
+      const { when, from } = backingSchedule(startAt.current, offset + drillShift);
+      if (from < backingBuf.duration) {
+        const src = ctx.createBufferSource();
+        src.buffer = backingBuf;
+        const gain = ctx.createGain();
+        gain.gain.value = backingLevel;
+        src.connect(gain).connect(ctx.destination);
+        src.start(when, from); // on the audio clock, together with the guide melody
+        backingNode.current = { src, gain };
+      }
+    }
     setRunning(true);
   }
 
@@ -159,6 +236,16 @@ export function Sing({
         {song.title}
         {drill && <small> · weakest phrase (notes {drill.from + 1}–{drill.to})</small>}
       </h1>
+      {links.length > 0 && !running && (
+        <p className="meta listen">
+          Listen to the original:{' '}
+          {links.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer">
+              {l.label}
+            </a>
+          ))}
+        </p>
+      )}
       {past.length > 0 && (
         <p>
           <small>
@@ -194,6 +281,17 @@ export function Sing({
         <label>
           <input type="checkbox" checked={guideOn && guideLevel > 0} disabled={guideLevel === 0} onChange={(e) => toggleGuide(e.target.checked)} /> Guide melody{guideLevel === 0 && ' (volume 0 in Settings)'}
         </label>
+        {backingState !== 'none' && (
+          <label>
+            <input
+              type="checkbox"
+              checked={backingOn && backingFits && backingState === 'ready'}
+              disabled={running || !backingFits || backingState !== 'ready'}
+              onChange={(e) => setBackingOn(e.target.checked)}
+            />{' '}
+            Backing track
+          </label>
+        )}
         <label>
           Key{' '}
           <select value={transpose} disabled={running || !!party} onChange={(e) => setTranspose(Number(e.target.value))}>
@@ -218,6 +316,41 @@ export function Sing({
           {party ? 'Back to the room' : 'Back to songs'}
         </button>
       </div>
+      {backingState !== 'none' && !running && (
+        <div className="backing-line">
+          <span role="status">
+            {backingState === 'loading' && 'Loading the backing track…'}
+            {backingState === 'error' && <span className="error">The backing track could not be loaded. Attach it again from Songs → Music.</span>}
+            {backingState === 'ready' && !backingFits && 'The backing track plays only at 100% speed in the original key, so it is off for this take.'}
+          </span>
+          {backingState === 'ready' && backingFits && (
+            <>
+              <label>
+                Backing starts at{' '}
+                <input
+                  type="number"
+                  step={0.1}
+                  min={-MAX_OFFSET}
+                  max={MAX_OFFSET}
+                  value={offsetText}
+                  onChange={(e) => setOffsetText(e.target.value)}
+                  onBlur={commitOffset}
+                  onKeyDown={(e) => e.key === 'Enter' && commitOffset()}
+                  aria-describedby="offset-help"
+                />{' '}
+                s
+              </label>
+              <button className="ghost" onClick={() => changeOffset(offset - 0.1)} aria-label="Backing 0.1 seconds earlier">
+                −0.1 s
+              </button>
+              <button className="ghost" onClick={() => changeOffset(offset + 0.1)} aria-label="Backing 0.1 seconds later">
+                +0.1 s
+              </button>
+              <small id="offset-help">The second of the audio file that plays when the song starts. Music ahead of the notes: raise it.</small>
+            </>
+          )}
+        </div>
+      )}
       {board}
       {result && (
         <section aria-label="Results">

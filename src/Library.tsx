@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
 import { BUILTIN_SONGS, loadUserSongs, parseSong, saveUserSongs, type Song } from './songs';
 import { parseMidi, pickMelodyTrack, singableCount, songFromMidi, type MidiFile } from './midi';
-import { history, songLength } from './ui';
+import { history, songLength, store } from './ui';
+import { MusicPanel } from './MusicPanel';
+import { forgetMusic } from './musicStore';
+import { readBackingMeta, readLinkStore } from './music';
 
 const MAX_BYTES = 2_000_000;
 type PendingMidi = { midi: MidiFile; base: string; track: number; tracks: { i: number; name: string; count: number }[] };
@@ -19,6 +22,8 @@ export function Library({ onPick, calibrated, onCalibrate }: { onPick: (s: Song)
   const [added, setAdded] = useState('');
   const [pending, setPending] = useState<PendingMidi | null>(null);
   const [find, setFind] = useState('');
+  const [musicFor, setMusicFor] = useState<Song | null>(null);
+  const [, setMusicVersion] = useState(0); // redraw the cards' music marks after a change
 
   /** Saves first, so the list never shows a song that would be gone after a reload. */
   function update(next: Song[]): boolean {
@@ -71,6 +76,8 @@ export function Library({ onPick, calibrated, onCalibrate }: { onPick: (s: Song)
   }
 
   const all = [...BUILTIN_SONGS, ...userSongs];
+  const backings = readBackingMeta(store.get('kc.backing')); // once per render, not once per card
+  const links = readLinkStore(store.get('kc.links'));
   const shown = find.trim() ? all.filter((s) => s.title.toLowerCase().includes(find.trim().toLowerCase())) : all;
 
   return (
@@ -103,12 +110,22 @@ export function Library({ onPick, calibrated, onCalibrate }: { onPick: (s: Song)
               <div className="meta">
                 {minutes(songLength(s.notes))} · {s.notes.length} notes
                 {s.builtin && ' · built in'}
+                {backings[s.id] && ' · backing track'}
+                {links[s.id] && ' · links'}
               </div>
               <div className="song-foot">
                 {b !== null ? <span className={`badge ${b >= 80 ? 'good' : b >= 50 ? 'ok' : ''}`}>best {b}</span> : <span className="meta">not sung yet</span>}
                 <span className="actions">
+                  <button
+                    className="ghost"
+                    aria-label={`Music for ${s.title}`}
+                    aria-expanded={musicFor?.id === s.id}
+                    onClick={() => setMusicFor(musicFor?.id === s.id ? null : s)}
+                  >
+                    Music
+                  </button>
                   {!s.builtin && (
-                    <button className="ghost" aria-label={`Delete ${s.title}`} onClick={() => update(current.current.filter((u) => u.id !== s.id))}>
+                    <button className="ghost" aria-label={`Delete ${s.title}`} onClick={() => update(current.current.filter((u) => u.id !== s.id)) && forgetMusic(s.id)}>
                       Delete
                     </button>
                   )}
@@ -122,13 +139,14 @@ export function Library({ onPick, calibrated, onCalibrate }: { onPick: (s: Song)
         })}
         {shown.length === 0 && <li className="empty">No song matches “{find}”.</li>}
       </ul>
+      {musicFor && <MusicPanel key={musicFor.id} song={musicFor} onClose={() => setMusicFor(null)} onChange={() => setMusicVersion((v) => v + 1)} />}
 
       <section aria-label="Import a song" className="panel">
         <h2>Add a song</h2>
         <p className="meta">A MIDI file (.mid), a karaoke file (.kar, with lyrics) or a song file (.json). Up to 2 MB.</p>
         <label className="file">
           <span className="button-like">Choose a file…</span>
-          <input type="file" accept=".mid,.midi,.kar,.json,audio/midi,application/json" onChange={(e) => importFile(e.target)} />
+          <input type="file" aria-label="Song file" accept=".mid,.midi,.kar,.json,audio/midi,application/json" onChange={(e) => importFile(e.target)} />
         </label>
         {pending && (
           <div className="pending" role="group" aria-label="Choose the melody track">

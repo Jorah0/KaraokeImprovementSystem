@@ -3,9 +3,10 @@ import { listMics, playNotes, type Engine } from './audio/engine';
 import { estimateLatency } from './calibrate';
 import { hzToMidi } from './score';
 import { rangeFromPitches, type Range } from './progress';
-import { saveUserSongs } from './songs';
+import { loadUserSongs, saveUserSongs } from './songs';
 import { TOLERANCE, type Prefs, type Strictness } from './settings';
 import { noteName, store } from './ui';
+import { clearMusic, forgetMusic } from './musicStore';
 
 type Props = {
   engine: Engine;
@@ -200,7 +201,7 @@ const STRICT: [Strictness, string][] = [
 function Scoring({ prefs, setPrefs }: Props) {
   return (
     <section className="panel" aria-labelledby="score-h">
-      <h2 id="score-h">Scoring and guide</h2>
+      <h2 id="score-h">Scoring and sound</h2>
       <fieldset className="segmented">
         <legend>How close counts as on the note</legend>
         {STRICT.map(([v, label]) => (
@@ -217,6 +218,11 @@ function Scoring({ prefs, setPrefs }: Props) {
         <span>Guide melody volume: {prefs.guideVolume}%</span>
         <input type="range" min={0} max={100} step={5} value={prefs.guideVolume} onChange={(e) => setPrefs({ guideVolume: Number(e.target.value) })} />
       </label>
+      <label className="row">
+        <span>Backing track volume: {prefs.backingVolume}%</span>
+        <input type="range" min={0} max={100} step={5} value={prefs.backingVolume} onChange={(e) => setPrefs({ backingVolume: Number(e.target.value) })} />
+      </label>
+      <p className="meta">Backing tracks are your own audio files, attached to a song under Songs → Music.</p>
     </section>
   );
 }
@@ -268,16 +274,22 @@ function Data() {
   return (
     <section className="panel" aria-labelledby="data-h">
       <h2 id="data-h">Your data</h2>
-      <p className="meta">Everything stays on this PC: imported songs, scores, your range, delay and settings.</p>
+      <p className="meta">Everything stays on this PC: imported songs, music links, backing tracks, scores, your range, delay and settings.</p>
       <div className="stack">
         <Confirm label="Clear score history" done="Score history cleared." run={() => store.set('kc.history', '{}')} />
-        <Confirm label="Delete imported songs" done="Imported songs deleted." run={() => saveUserSongs([])} />
+        <Confirm label="Delete imported songs" done="Imported songs deleted." run={() => {
+            const gone = loadUserSongs();
+            saveUserSongs([]);
+            for (const s of gone) forgetMusic(s.id); // their links and backing audio go too
+          }}
+        />
         <Confirm
           label="Reset everything"
           done="Everything reset."
           run={() => {
             for (const k of ['kc.history', 'kc.songs', 'kc.range', 'kc.latency', 'kc.settings', 'kc.name', 'kc.partyUrl', 'kc.pilotBest']) store.remove(k);
-            location.reload();
+            // Links, backing details and the backing audio; reload only once the audio database is really gone.
+            void clearMusic().then(() => location.reload());
           }}
         />
       </div>
