@@ -146,7 +146,7 @@ describe('Rooms', () => {
     it('a room without one stays open, and watching never needs one', () => {
       const r = new Rooms();
       r.handle('a', { type: 'join', room: 'OPEN', name: 'Ann' });
-      expect(last(r.handle('b', { type: 'join', room: 'OPEN', name: 'Bob', password: 'anything' }), 'b', 'room').players).toHaveLength(2);
+      expect(last(r.handle('b', { type: 'join', room: 'OPEN', name: 'Bob', password: 'milk' }), 'b', 'room').players).toHaveLength(2);
       r.handle('c', { type: 'join', room: 'LOCK', name: 'Cy', password: 'tea' });
       expect(last(r.handle('w', { type: 'watch', room: 'LOCK' }), 'w', 'room').players).toHaveLength(1);
     });

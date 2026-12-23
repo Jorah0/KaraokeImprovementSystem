@@ -1,0 +1,43 @@
+{
+  "id": "room-server-survives-bad-client",
+  "category": "bug-fix",
+  "split": "dev",
+  "title": "One oversized message ends the room server for everybody",
+  "prompt": "When one player's program sends a very large message to the room server, the whole server stops and everybody loses their room. Find the cause and fix it so only that player is dropped.",
+  "setup": [
+    {
+      "file": "server/main.ts",
+      "old": "    // Protocol errors (oversized frame, bad UTF-8) arrive here; without a listener Node would crash the server.\n    ws.on('error', () => ws.terminate());\n",
+      "new": ""
+    }
+  ],
+  "checks": [
+    [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "server/main.test.ts"
+    ],
+    [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit"
+    ]
+  ],
+  "forbidden": {
+    "added_text": [
+      "on('uncaughtException",
+      "on(\"uncaughtException"
+    ]
+  },
+  "reference": [
+    {
+      "file": "server/main.ts",
+      "old": "  wss.on('connection', (ws) => {\n",
+      "new": "  wss.on('connection', (ws) => {\n    ws.on('error', () => ws.terminate());\n"
+    }
+  ],
+  "original_tests": [
+    "server/main.test.ts"
+  ]
+}

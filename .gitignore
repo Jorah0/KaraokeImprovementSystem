@@ -2,3 +2,7 @@ node_modules
 dist
 dist-server
 release
+.verify
+evals/reports
+__pycache__
+.env*

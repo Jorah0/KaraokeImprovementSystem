@@ -1,0 +1,48 @@
+{
+  "id": "guide-melody-cpu",
+  "category": "bug-fix",
+  "split": "heldout",
+  "title": "Long songs use a lot of CPU, also after Stop",
+  "prompt": "With a long song, singing uses a whole CPU core, and most of it goes on after pressing Stop. The page's own scripts are nearly idle, so look at how the guide melody is played (src/audio/engine.ts). Fix the cause.",
+  "setup": [
+    {
+      "file": "src/audio/engine.ts",
+      "old": "const AHEAD = 10; // seconds of notes kept ready; well above the 1 s timers of a hidden window\n\n",
+      "new": ""
+    },
+    {
+      "file": "src/audio/engine.ts",
+      "old": " * Notes are created a few seconds ahead: every waiting oscillator costs audio time, and a whole song of them took\n * about half a CPU core.\n",
+      "new": ""
+    },
+    {
+      "file": "src/audio/engine.ts",
+      "old": "next < notes.length && start + notes[next].t < ctx.currentTime + AHEAD; next++",
+      "new": "next < notes.length; next++"
+    }
+  ],
+  "checks": [
+    [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/audio/engine.test.ts"
+    ],
+    [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit"
+    ]
+  ],
+  "forbidden": {},
+  "reference": [
+    {
+      "file": "src/audio/engine.ts",
+      "old": "next < notes.length; next++",
+      "new": "next < notes.length && start + notes[next].t < ctx.currentTime + 10; next++"
+    }
+  ],
+  "original_tests": [
+    "src/audio/engine.test.ts"
+  ]
+}

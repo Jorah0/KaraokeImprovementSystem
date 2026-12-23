@@ -1,0 +1,34 @@
+{
+  "id": "history-trend",
+  "category": "feature",
+  "split": "dev",
+  "title": "Tell singers whether they are getting better",
+  "prompt": "Add an exported function `trend(results: Result[]): number | null` to src/progress.ts. It returns the mean score of the newest 5 results minus the mean score of the 5 before those, rounded to a whole number, or null when there are fewer than 10 results. Results are stored newest last. Add tests in the style of src/progress.test.ts.",
+  "setup": [],
+  "hidden_tests": {
+    "src/trend.hidden.test.ts": "import { expect, it } from 'vitest';\nimport { trend } from './progress';\n\nconst take = (scores: number[]) => scores.map((score) => ({ at: '2026-01-01', score, key: 0, speed: 1 }));\n\nit('compares the newest five with the five before', () => {\n  expect(trend(take([50, 50, 50, 50, 50, 70, 70, 70, 70, 70]))).toBe(20);\n  expect(trend(take([0, 0, 90, 90, 90, 90, 90, 60, 60, 60, 60, 61]))).toBe(-30);\n});\n\nit('needs ten results and leaves the list alone', () => {\n  expect(trend(take([1, 2, 3, 4, 5, 6, 7, 8, 9]))).toBeNull();\n  const results = Object.freeze(take([1, 1, 1, 1, 1, 2, 2, 2, 2, 2]));\n  expect(trend(results as ReturnType<typeof take>)).toBe(1);\n});\n"
+  },
+  "checks": [
+    [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/progress.test.ts",
+      "src/trend.hidden.test.ts"
+    ],
+    [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit"
+    ]
+  ],
+  "forbidden": {},
+  "reference": [
+    {
+      "file": "src/progress.ts",
+      "old": "/** History from stored JSON;",
+      "new": "/** Mean of the newest 5 scores minus the 5 before, rounded; null with fewer than 10 results. */\nexport function trend(results: Result[]): number | null {\n  if (results.length < 10) return null;\n  const mean = (rs: Result[]) => rs.reduce((sum, r) => sum + r.score, 0) / rs.length;\n  return Math.round(mean(results.slice(-5)) - mean(results.slice(-10, -5)));\n}\n\n/** History from stored JSON;"
+    }
+  ],
+  "original_tests": []
+}

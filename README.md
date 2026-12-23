@@ -101,6 +101,7 @@ Imported songs, scores, your range and your delay are kept in this browser or ap
 
 | Command | What it checks |
 | --- | --- |
+| `python scripts/verify.py` | everything `npm run verify` does, side by side, plus a secret scan and the tests of the development loop; `--full` adds the browser test, the packaged app and the eval tasks |
 | `npm run verify` | type-check, unit tests (pitch, onsets, guide melody, calibration, scoring, songs, MIDI, progress, rooms, room server, minigame), production build |
 | `npm run e2e` | real Chrome with a fake mic singing A3: tuner, range, history, weakest-phrase drill, MIDI import and transpose, Pitch Pilot, and two singers in one room through the real room server |
 | `$env:E2E_DEV=1; npm run e2e` | the same against the dev server |

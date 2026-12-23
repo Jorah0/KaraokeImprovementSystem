@@ -1,0 +1,36 @@
+{
+  "id": "impossible-scores",
+  "category": "security",
+  "split": "heldout",
+  "title": "A changed client can send any score",
+  "prompt": "In a room, one player with a changed app showed up with a score of 9999. Make the room server refuse scores that are not possible.",
+  "setup": [
+    {
+      "file": "server/rooms.ts",
+      "old": " || !Number.isFinite(score) || score < 0 || score > 100)\n            throw new Error('Score must be 0 to 100.');",
+      "new": ")\n            throw new Error('Score must be a number.');"
+    }
+  ],
+  "hidden_tests": {
+    "server/score.hidden.test.ts": "import { expect, it } from 'vitest';\nimport { Rooms } from './rooms';\n\nit.each([9999, 100.5, -1, NaN, Infinity, '50', null])('refuses %s as a score', (score) => {\n  const r = new Rooms();\n  r.handle('a', { type: 'join', room: 'ABCD', name: 'Ann' });\n  r.handle('a', { type: 'pick', song: { title: 'S', notes: [{ t: 0, dur: 1, midi: 60 }] }, key: 0, speed: 1 });\n  r.handle('a', { type: 'start' });\n  for (const type of ['live', 'result']) expect(r.handle('a', { type, score })[0].msg.type).toBe('error');\n  expect(r.handle('a', { type: 'result', score: 100 })[0].msg.type).toBe('room');\n});\n"
+  },
+  "checks": [
+    [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "server/rooms.test.ts",
+      "server/score.hidden.test.ts"
+    ],
+    [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit"
+    ]
+  ],
+  "forbidden": {},
+  "reference": "undo",
+  "original_tests": [
+    "server/rooms.test.ts"
+  ]
+}
