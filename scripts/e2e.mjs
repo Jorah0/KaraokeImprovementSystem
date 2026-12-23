@@ -69,6 +69,21 @@ const browser = await chromium.launch({
 });
 try {
   const context = await browser.newContext();
+  // Every audio file the page starts, by length: the only proof that a backing track really played.
+  await context.addInitScript(() => {
+    window.__started = [];
+    window.__decoding = 0;
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (...args) {
+      window.__decoding++;
+      return decode.apply(this, args);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.__started.push(Math.round(this.buffer.duration));
+      return start.apply(this, args);
+    };
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -198,6 +213,8 @@ try {
     await page.getByLabel('Song').selectOption({ label: 'four-as' });
     await page.getByRole('button', { name: 'Share song' }).click();
     await bob.getByText(/four-as · key 0/).waitFor({ timeout: 5000 });
+    // The backing is prepared in the lobby: a long file would not be ready within the 3 s countdown.
+    await bob.waitForFunction(() => window.__decoding === 1, null, { timeout: 3000 }).catch(() => fail('the backing should be decoded as soon as the song is shared'));
     await page.getByRole('button', { name: 'Start round' }).click();
     const board = async (p) => {
       await p.getByRole('heading', { name: /Score:/ }).waitFor({ timeout: 20000 });
@@ -208,6 +225,45 @@ try {
     console.log('room board (Ann):', annBoard, '| (Bob):', bobBoard);
     const scores = annBoard.map((t) => Number(t.match(/: (\d+)/)[1]));
     if (scores.some((s) => s < 90)) fail(`both singers should score ~100 on four-as, got ${scores}`);
+    // Both have four-as with a 6 s backing attached (they share this browser's storage): each plays their own copy, once.
+    for (const [who, p] of [['Ann', page], ['Bob', bob]]) {
+      const started = await p.evaluate(() => window.__started);
+      if (started.join() !== '6') fail(`${who}'s backing track should have played once in the room, started: [${started}]`);
+    }
+
+    // Unticked during the countdown: the next round runs without it.
+    await Promise.all([page, bob].map((p) => p.getByRole('button', { name: 'Back to the room' }).click()));
+    await page.getByRole('button', { name: 'Start round' }).click();
+    await bob.getByText(/Get ready/).waitFor({ timeout: 3000 });
+    await bob.getByRole('checkbox', { name: 'Backing track' }).uncheck({ timeout: 2000 }).catch((e) => fail(`Bob should be able to untick the backing in the countdown: ${e.message}`));
+    await Promise.all([board(page), board(bob)]);
+    const second = await Promise.all([page, bob].map((p) => p.evaluate(() => window.__started.length)));
+    console.log('room backing: started per singer after two rounds (Bob unticked it in the second):', second);
+    if (second.join() !== '2,1') fail(`after round two Ann should have started it twice and Bob once, got ${second}`);
+
+    // The host shares the next song while Bob still looks at his results: they stay about the song he sang, and moving
+    // its backing must not touch the next song's saved offset.
+    await bob.evaluate(async () => {
+      // The warm-up gets a copy of the same backing, starting at 5 s.
+      const [[id, meta]] = Object.entries(JSON.parse(localStorage.getItem('kc.backing')));
+      localStorage.setItem('kc.backing', JSON.stringify({ [id]: meta, 'builtin-scale': { ...meta, offset: 5 } }));
+      const done = (r) => new Promise((ok, no) => ((r.onsuccess = () => ok(r.result)), (r.onerror = () => no(r.error))));
+      const db = await done(indexedDB.open('kc-backing'));
+      const audio = db.transaction('audio', 'readwrite').objectStore('audio');
+      await done(audio.put(await done(audio.get(id)), 'builtin-scale'));
+      db.close();
+    });
+    await page.getByRole('button', { name: 'Back to the room' }).click();
+    await page.getByLabel('Song').selectOption({ label: 'Warm-up: C major scale' });
+    await page.getByRole('button', { name: 'Share song' }).click();
+    await page.getByText(/Shared: Warm-up/).waitFor({ timeout: 3000 });
+    await bob.waitForTimeout(500); // the same message is on its way to Bob
+    const title = await bob.getByRole('heading', { level: 1 }).textContent();
+    if (title !== 'four-as') fail(`Bob's results should stay on four-as, got "${title}"`);
+    await bob.getByRole('button', { name: 'Backing 0.1 seconds later' }).click({ timeout: 3000 });
+    const offsets = await bob.evaluate(() => Object.values(JSON.parse(localStorage.getItem('kc.backing'))).map((m) => m.offset));
+    console.log('offsets after moving four-as while the next song was shared (four-as, warm-up):', offsets);
+    if (offsets.join() !== '0.1,5') fail(`only the offset of four-as should change, got ${offsets}`);
   } finally {
     await rooms.close();
   }

@@ -106,7 +106,7 @@ function Calibrate({ engine, latencyMs, setLatencyMs, setPrefs }: Props) {
     cancel.current = () => {
       clearTimeout(timer);
       off();
-      beepOut.disconnect();
+      beepOut.stop();
     };
   }
 

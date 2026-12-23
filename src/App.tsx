@@ -8,6 +8,7 @@ import { PitchPilot } from './game/PitchPilot';
 import { Library } from './Library';
 import { SettingsPage } from './SettingsPage';
 import { backingGain, guideGain, parsePrefs, TOLERANCE, type Prefs } from './settings';
+import { releaseBacking } from './musicStore';
 import { noteName, store } from './ui';
 import type { Range } from './progress';
 import { Logo } from './Logo';
@@ -59,6 +60,9 @@ export function App() {
   useEffect(() => void store.set('kc.latency', String(latencyMs)), [latencyMs]);
   useEffect(() => void store.set('kc.range', JSON.stringify(range)), [range]);
   useEffect(() => void store.set('kc.settings', JSON.stringify(prefs)), [prefs]);
+  useEffect(() => {
+    if (!song && !party) releaseBacking();
+  }, [song, party]);
   useEffect(() => () => engine?.stop(), [engine]); // a replaced engine (other mic) is stopped too
 
   async function start(micId = prefs.micId) {

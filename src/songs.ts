@@ -61,6 +61,19 @@ export const BUILTIN_SONGS: Song[] = [
   },
 ];
 
+/**
+ * Your own copy of a song another PC shared: the same notes at the same times, so a backing track timed to yours fits.
+ * Titles and lyrics may differ; with several copies, the one with the same title wins.
+ */
+export function findSameMelody(shared: Pick<Song, 'title' | 'notes'>, songs: Song[]): Song | undefined {
+  const same = songs.filter(
+    ({ notes }) =>
+      notes.length === shared.notes.length &&
+      notes.every((n, i) => n.t === shared.notes[i].t && n.dur === shared.notes[i].dur && n.midi === shared.notes[i].midi),
+  );
+  return same.find((s) => s.title === shared.title) ?? same[0];
+}
+
 const KEY = 'kc.songs';
 
 /**

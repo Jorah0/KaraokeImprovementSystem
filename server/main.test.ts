@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { startRoomServer } from './main';
@@ -34,5 +35,18 @@ describe('room server', () => {
     const { ws, state } = await joinAs('Still here');
     expect(state.players[0].name).toBe('Still here');
     ws.close();
+  });
+
+  it('closes although something on the network holds a connection open without a word', async () => {
+    // The desktop app waits for this before it quits: stuck, it would hold its single-instance lock with no window.
+    const other = startRoomServer(PORT + 2, '127.0.0.1');
+    await other.ready;
+    const silent = connect(PORT + 2, '127.0.0.1');
+    silent.on('error', () => {});
+    await new Promise((ok) => silent.once('connect', ok));
+    await new Promise((ok) => setTimeout(ok, 100)); // accepted by the server too
+    const result = await Promise.race([other.close().then(() => 'closed'), new Promise((ok) => setTimeout(() => ok('stuck'), 3000))]);
+    silent.destroy();
+    expect(result).toBe('closed');
   });
 });

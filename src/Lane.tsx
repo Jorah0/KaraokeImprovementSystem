@@ -15,16 +15,23 @@ export function Lane({ notes, frames, playhead, tolerance = 50 }: { notes: Note[
     const lo = Math.min(...notes.map((n) => n.midi)) - 3;
     const hi = Math.max(...notes.map((n) => n.midi)) + 3;
     let raf = 0;
+    let drawn = ''; // what the canvas shows now: before Start and on the results nothing moves, so nothing is repainted
+    const forget = () => void (drawn = '');
+    canvas.addEventListener('contextrestored', forget); // the graphics driver dropped the picture
 
     const draw = () => {
+      raf = requestAnimationFrame(draw);
       const dpr = devicePixelRatio || 1;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
+      const now = playhead();
+      const key = `${w} ${h} ${dpr} ${now} ${frames.length}`;
+      if (key === drawn) return;
+      drawn = key;
       // Rounded: at 125%/150% display scaling w*dpr is fractional and would never equal canvas.width.
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr))
         [canvas.width, canvas.height] = [Math.round(w * dpr), Math.round(h * dpr)];
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const now = playhead();
       const x = (t: number) => ((t - now + BEHIND) / (BEHIND + AHEAD)) * w;
       const y = (m: number) => h - ((m - lo) / (hi - lo)) * h;
       const row = h / (hi - lo);
@@ -58,10 +65,12 @@ export function Lane({ notes, frames, playhead, tolerance = 50 }: { notes: Note[
 
       g.fillStyle = '#ffffff88';
       g.fillRect(x(now), 0, 2, h);
-      raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      canvas.removeEventListener('contextrestored', forget);
+    };
   }, [notes, frames, playhead, tolerance]);
 
   return (

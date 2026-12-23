@@ -5,8 +5,8 @@ and sing against friends on your network. Runs on your PC; your voice never leav
 
 ## Get it running
 
-**Desktop app (Windows):** run `release\Karaoke Coach Setup 0.5.0.exe` (installs for you only), or
-`release\KaraokeCoach-0.5.0-portable.exe` (no install). Build them yourself with `npm run dist:win`.
+**Desktop app (Windows):** run `release\Karaoke Coach Setup <version>.exe` (installs for you only), or
+`release\KaraokeCoach-<version>-portable.exe` (no install). Build them yourself with `npm run dist:win`.
 
 Both are signed with this PC's own certificate, `CN=Karaoke Coach` (made by the signing tool in `~/.claude`, key not
 exportable). Windows still shows its "unknown publisher" warning on other PCs: only a certificate from a public
@@ -68,6 +68,8 @@ Each song card has a **Music** button:
   while you sing, at the **Backing track volume** from Settings. If it starts early or late, set **Backing starts at**
   on the singing screen (the second of the file that plays when the song starts; ±0.1 s buttons); it is saved per
   song. It plays only at 100% speed in the original key: for a slowed or transposed take it is turned off, and says so.
+  In a room, everyone hears the backing track attached to their own copy of the song (same notes, any title); the audio
+  is never sent to the others.
 
 Links and backing details are kept in the browser or app on this PC; the audio files in its own database.
 
@@ -99,10 +101,10 @@ Imported songs, scores, your range and your delay are kept in this browser or ap
 
 | Command | What it checks |
 | --- | --- |
-| `npm run verify` | type-check, unit tests (pitch, onsets, calibration, scoring, songs, MIDI, progress, rooms, room server, minigame), production build |
+| `npm run verify` | type-check, unit tests (pitch, onsets, guide melody, calibration, scoring, songs, MIDI, progress, rooms, room server, minigame), production build |
 | `npm run e2e` | real Chrome with a fake mic singing A3: tuner, range, history, weakest-phrase drill, MIDI import and transpose, Pitch Pilot, and two singers in one room through the real room server |
 | `$env:E2E_DEV=1; npm run e2e` | the same against the dev server |
-| `node scripts/e2e-app.mjs` | the packaged app (`release\win-unpacked`, after `npm run dist:win`): mic, hosting a room, joining it |
+| `node scripts/e2e-app.mjs` | the packaged app (`release\win-unpacked`, after `npm run dist:win`): mic, hosting a room, joining it, a second launch giving way to the first |
 
 ## How it works
 

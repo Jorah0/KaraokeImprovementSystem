@@ -17,6 +17,8 @@ export type PartyLink = {
   startIn: number;
   key: number;
   speed: number;
+  /** Your own song whose backing track fits the shared one, if you have it. */
+  backingId?: string;
   me: string;
   connected: boolean;
   players: PartyPlayer[];
@@ -74,12 +76,13 @@ export function Sing({
   const [result, setResult] = useState<{ score: ReturnType<typeof scoreSong>; sung: Note[] } | null>(null);
   const frames = useRef<Frame[]>([]).current;
   const startAt = useRef(0);
-  const guide = useRef<GainNode | null>(null);
+  const guide = useRef<ReturnType<typeof playNotes> | null>(null);
   const [running, setRunning] = useState(false);
 
   // Your own backing track for this song, if one is attached (Songs → Music).
   const links = useMemo(() => getLinks(song.id), [song.id]);
-  const backingMeta = useMemo(() => getBackingMeta(song.id), [song.id]);
+  const backingId = party?.backingId ?? song.id;
+  const backingMeta = useMemo(() => getBackingMeta(backingId), [backingId]);
   const [backingBuf, setBackingBuf] = useState<AudioBuffer | null>(null);
   const [backingState, setBackingState] = useState<'none' | 'loading' | 'ready' | 'error'>(backingMeta ? 'loading' : 'none');
   const [backingOn, setBackingOn] = useState(true);
@@ -90,7 +93,7 @@ export function Sing({
   useEffect(() => {
     if (!backingMeta) return;
     let live = true;
-    decodedBacking(song.id, ctx) // cached: a room's next round does not decode it again
+    decodedBacking(backingId, ctx) // cached: a room's next round does not decode it again
       .then((buf) => {
         if (!buf) throw new Error('missing');
         if (!live) return;
@@ -101,7 +104,7 @@ export function Sing({
     return () => {
       live = false;
     };
-  }, [song.id, backingMeta, ctx]);
+  }, [backingId, backingMeta, ctx]);
   const stopBacking = useCallback(() => {
     const b = backingNode.current;
     backingNode.current = null;
@@ -119,7 +122,7 @@ export function Sing({
     const o = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(v * 10) / 10));
     setOffset(o);
     setOffsetText(String(o));
-    if (backingMeta) setBackingMeta(song.id, { ...backingMeta, offset: o });
+    if (backingMeta) setBackingMeta(backingId, { ...backingMeta, offset: o });
   }
   function commitOffset() {
     const v = Number(offsetText);
@@ -130,7 +133,7 @@ export function Sing({
   const end = songLength(notes);
 
   const finish = useCallback(() => {
-    guide.current?.disconnect();
+    guide.current?.stop();
     guide.current = null;
     stopBacking();
     if (recorder.current?.state === 'recording') recorder.current.stop(); // the take is ready once it has stopped
@@ -166,16 +169,18 @@ export function Sing({
 
   useEffect(
     () => () => {
-      guide.current?.disconnect();
+      guide.current?.stop();
       stopBacking(); // leaving mid-song: the music stops too
     },
     [stopBacking],
   );
 
-  // In a room the round starts itself when the shared countdown ends.
+  // In a room the round starts itself when the shared countdown ends, with what is loaded and ticked by then.
+  const latestGo = useRef(go);
+  latestGo.current = go;
   useEffect(() => {
     if (!party) return;
-    const t = setTimeout(go, party.startIn);
+    const t = setTimeout(() => latestGo.current(), party.startIn);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per round (the component is keyed by round)
   }, []);
@@ -262,7 +267,7 @@ export function Sing({
     if (!take?.buf) return;
     stopPlayback();
     const t0 = ctx.currentTime + 0.3;
-    const nodes: AudioScheduledSourceNode[] = [];
+    const nodes: { stop(): void }[] = [];
     const out = ctx.createGain();
     out.connect(ctx.destination);
     const voice = ctx.createBufferSource();
@@ -283,8 +288,9 @@ export function Sing({
       nodes.push(music);
     } else if (take.guide > 0) {
       const g = playNotes(ctx, take.notes, t0, take.guide); // the key and speed the take was sung in
-      g.disconnect();
-      g.connect(out);
+      g.out.disconnect();
+      g.out.connect(out);
+      nodes.push(g);
       length = Math.max(length, take.end);
     }
     const timer = setTimeout(() => stopPlayback(), (length + 1) * 1000);
@@ -332,7 +338,7 @@ export function Sing({
 
   function toggleGuide(on: boolean) {
     setGuideOn(on);
-    if (guide.current) guide.current.gain.value = on ? guideLevel : 0;
+    if (guide.current) guide.current.out.gain.value = on ? guideLevel : 0;
   }
 
   const weak = result && !drill && !party ? weakestPhrase(result.sung, result.score.perNote.map((p) => p.hit)) : null;

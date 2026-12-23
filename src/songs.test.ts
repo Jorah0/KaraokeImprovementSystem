@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { BUILTIN_SONGS, parseSong, restoreSongs } from './songs';
+import { BUILTIN_SONGS, findSameMelody, parseSong, restoreSongs } from './songs';
 
 describe('restoreSongs', () => {
   const note = { t: 0, dur: 1, midi: 60 };
@@ -21,6 +21,31 @@ describe('restoreSongs', () => {
     expect(restoreSongs(JSON.stringify([{ title: 'ok', notes: [note] }, { title: '' }]))).toHaveLength(1);
     expect(restoreSongs('{not json')).toEqual([]);
     expect(restoreSongs(null)).toEqual([]);
+  });
+});
+
+describe('findSameMelody', () => {
+  const [scale, twinkle] = BUILTIN_SONGS;
+  const overTheWire = (notes: unknown) => parseSong(JSON.parse(JSON.stringify({ title: 'Renamed by a friend', notes })), 'shared');
+
+  it('finds your copy of a song another PC shared, whatever its title', () => {
+    expect(findSameMelody(overTheWire(twinkle.notes), [scale, twinkle])?.id).toBe(twinkle.id);
+  });
+
+  it('does not match a song that differs in one note, its timing or its length', () => {
+    const changed = (patch: object) => overTheWire(twinkle.notes.map((n, i) => (i === 3 ? { ...n, ...patch } : n)));
+    expect(findSameMelody(changed({ midi: 61 }), [scale, twinkle])).toBeUndefined();
+    expect(findSameMelody(changed({ dur: 0.1 }), [scale, twinkle])).toBeUndefined();
+    expect(findSameMelody(overTheWire(twinkle.notes.slice(0, -1)), [scale, twinkle])).toBeUndefined();
+  });
+
+  it('prefers the copy with the same title when several have the same notes', () => {
+    const copy = { ...twinkle, id: 'copy', title: 'Renamed by a friend' };
+    expect(findSameMelody(overTheWire(twinkle.notes), [twinkle, copy])?.id).toBe('copy');
+  });
+
+  it('ignores lyrics: the same notes line up with the same backing', () => {
+    expect(findSameMelody(overTheWire(twinkle.notes.map(({ t, dur, midi }) => ({ t, dur, midi }))), [twinkle])?.id).toBe(twinkle.id);
   });
 });
 

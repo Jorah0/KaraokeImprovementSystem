@@ -13,6 +13,10 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+// One copy at a time: a second would take the mic again and could not host (the port is in use). It shows the first instead.
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+
 let room = null; // the hosted room server, when this PC hosts
 
 async function hostRoom() {
@@ -29,6 +33,7 @@ async function hostRoom() {
 }
 
 app.whenReady().then(() => {
+  if (!primary) return; // quitting
   protocol.handle('app', (request) => {
     const path = decodeURIComponent(new URL(request.url).pathname);
     const file = normalize(join(dist, path === '/' ? 'index.html' : path));
@@ -43,10 +48,6 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
 
   ipcMain.handle('room:host', () => hostRoom());
-  ipcMain.handle('room:stop', async () => {
-    await room?.close();
-    room = null;
-  });
 
   const win = new BrowserWindow({
     width: 1100,
@@ -62,6 +63,11 @@ app.whenReady().then(() => {
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('app://')) e.preventDefault();
+  });
+  app.on('second-instance', () => {
+    if (win.isDestroyed()) return; // closing down
+    if (win.isMinimized()) win.restore();
+    win.focus();
   });
   void win.loadURL('app://karaoke/');
 });

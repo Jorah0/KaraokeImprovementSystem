@@ -71,9 +71,13 @@ export async function startEngine(micId = ''): Promise<Engine> {
 
 export const midiToHz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
+const AHEAD = 10; // seconds of notes kept ready; well above the 1 s timers of a hidden window
+
 /**
- * Schedules `notes` as simple synth tones from AudioContext time `start`. Used for the guide melody and
- * the calibration beeps. Returns the output gain: set `.gain.value` to change volume, `disconnect()` to silence.
+ * Plays `notes` (in time order) as simple synth tones from AudioContext time `start`. Used for the guide melody and
+ * the calibration beeps. Set `out.gain.value` to change the volume; `stop()` ends it.
+ * Notes are created a few seconds ahead: every waiting oscillator costs audio time, and a whole song of them took
+ * about half a CPU core.
  */
 export function playNotes(
   ctx: AudioContext,
@@ -81,24 +85,38 @@ export function playNotes(
   start: number,
   volume = 0.12,
   wave: OscillatorType = 'triangle',
-): GainNode {
+): { out: GainNode; stop(): void } {
   const out = ctx.createGain();
   out.gain.value = volume;
   out.connect(ctx.destination);
-  for (const n of notes) {
-    const on = start + n.t;
-    const off = on + n.dur;
-    const osc = ctx.createOscillator();
-    osc.type = wave;
-    osc.frequency.value = midiToHz(n.midi);
-    const env = ctx.createGain(); // short fades so notes don't click
-    env.gain.setValueAtTime(0, on);
-    env.gain.linearRampToValueAtTime(1, on + 0.005);
-    env.gain.setValueAtTime(1, Math.max(on + 0.005, off - 0.02));
-    env.gain.linearRampToValueAtTime(0, off);
-    osc.connect(env).connect(out);
-    osc.start(on);
-    osc.stop(off);
-  }
-  return out;
+  let next = 0;
+  const createDue = () => {
+    for (; next < notes.length && start + notes[next].t < ctx.currentTime + AHEAD; next++) {
+      const n = notes[next];
+      const on = start + n.t;
+      const off = on + n.dur;
+      if (off <= ctx.currentTime) continue; // over already (the PC slept): do not play it late
+      const osc = ctx.createOscillator();
+      osc.type = wave;
+      osc.frequency.value = midiToHz(n.midi);
+      const env = ctx.createGain(); // short fades so notes don't click
+      env.gain.setValueAtTime(0, on);
+      env.gain.linearRampToValueAtTime(1, on + 0.005);
+      env.gain.setValueAtTime(1, Math.max(on + 0.005, off - 0.02));
+      env.gain.linearRampToValueAtTime(0, off);
+      osc.connect(env).connect(out);
+      osc.start(on);
+      osc.stop(off);
+    }
+    if (next === notes.length) clearInterval(timer);
+  };
+  const timer = setInterval(createDue, 1000);
+  createDue();
+  return {
+    out,
+    stop() {
+      clearInterval(timer);
+      out.disconnect();
+    },
+  };
 }

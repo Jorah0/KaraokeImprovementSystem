@@ -1,6 +1,8 @@
 // Checks the packaged desktop app (release/win-unpacked) with a fake mic playing A3:
-// the tuner hears it, the app can host a room, and you can join your own room. Run: node scripts/e2e-app.mjs
-import { writeFileSync } from 'node:fs';
+// the tuner hears it, the app can host a room, you can join your own room, and a second launch gives way to the first.
+// Run: node scripts/e2e-app.mjs
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,9 +28,11 @@ let failed = false;
 const fail = (m) => { console.error('APP E2E FAIL:', m); failed = true; };
 setTimeout(() => { console.error('APP E2E FAIL: timed out'); process.exit(1); }, 120_000).unref();
 
+// Its own data folder: your settings stay out of it, and your own running copy does not hold its single-instance lock.
+const dataDir = `--user-data-dir=${mkdtempSync(join(tmpdir(), 'karaoke-coach-e2e-'))}`;
 const app = await electron.launch({
   executablePath: exe,
-  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}`],
+  args: [dataDir, '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}`],
 });
 try {
   const page = await app.firstWindow();
@@ -49,6 +53,20 @@ try {
   await page.getByRole('button', { name: 'Join room' }).click();
   await page.getByText('Solo (you) · host').waitFor({ timeout: 5000 });
   console.log('app joined its own room as host');
+
+  // A second launch quits by itself and brings the first window back.
+  const minimized = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isMinimized()).join());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+  if ((await minimized()) !== 'true') fail('the window should be minimized before the second launch');
+  const second = spawn(exe, [dataDir], { stdio: 'ignore' });
+  const code = await new Promise((ok) => {
+    const timer = setTimeout(() => (second.kill(), ok('still running after 10 s')), 10_000);
+    second.once('exit', (c) => (clearTimeout(timer), ok(c)));
+  });
+  console.log('second launch exit:', code);
+  if (code !== 0) fail(`a second launch should quit, got: ${code}`);
+  await page.waitForTimeout(500);
+  if ((await minimized()) !== 'false') fail('the first window should come back when the app is launched again');
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 } catch (e) {
   fail(e.message);

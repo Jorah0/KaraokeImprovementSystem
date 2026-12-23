@@ -80,11 +80,16 @@ export function startRoomServer(port = 8787, host = '0.0.0.0') {
       wss.once('listening', ok);
       wss.once('error', fail);
     }),
-    // Disconnects everyone first: the underlying HTTP server would otherwise wait for open sockets forever.
+    // Disconnects everyone first: the underlying HTTP server would otherwise wait for open sockets forever. It also waits
+    // for connections that never became players (a port scanner), which `ws` does not list: those get one second.
     close: () =>
       new Promise<void>((ok) => {
+        const giveUp = setTimeout(ok, 1000);
         for (const c of wss.clients) c.terminate();
-        wss.close(() => ok());
+        wss.close(() => {
+          clearTimeout(giveUp);
+          ok();
+        });
       }),
   };
 }

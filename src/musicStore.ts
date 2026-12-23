@@ -57,18 +57,22 @@ async function run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRe
 }
 
 // One decoded backing at a time: decoding is slow and the result is large, so a room's next round reuses it.
-let decoded: { songId: string; buf: AudioBuffer } | null = null;
+let decoded: { songId: string; buf: Promise<AudioBuffer | null> } | null = null;
 
 /** The song's backing track, decoded; null when there is none. Cached for the song last asked for. */
-export async function decodedBacking(songId: string, ctx: BaseAudioContext): Promise<AudioBuffer | null> {
-  if (decoded?.songId === songId) return decoded.buf;
-  decoded = null; // let the previous one go before decoding the next
-  const blob = await loadBackingAudio(songId);
-  if (!blob) return null;
-  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-  decoded = { songId, buf };
+export function decodedBacking(songId: string, ctx: BaseAudioContext): Promise<AudioBuffer | null> {
+  if (decoded?.songId === songId) return decoded.buf; // also while it is still decoding
+  const buf = loadBackingAudio(songId).then(async (blob) => (blob ? ctx.decodeAudioData(await blob.arrayBuffer()) : null));
+  const entry = (decoded = { songId, buf }); // the previous one goes
+  const forget = () => {
+    if (decoded === entry) decoded = null;
+  };
+  buf.then((b) => b || forget(), forget); // nothing there, or it failed: the next ask looks again
   return buf;
 }
+
+/** Lets go of the decoded audio (about 23 MB a minute) once no song or room is open. */
+export const releaseBacking = () => void (decoded = null);
 
 export async function saveBackingAudio(songId: string, audio: Blob) {
   decoded = null;
