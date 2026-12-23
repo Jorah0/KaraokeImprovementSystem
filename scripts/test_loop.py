@@ -194,9 +194,12 @@ class Evals(unittest.TestCase):
             (d / "a.ts").write_text("BANNED once\n++ banned\n")
             self.assertEqual(len(runner.forbidden(d, rules, base)), 1)
             (d / ".gitattributes").write_text("* -diff\n")  # hides changes from a text diff
-            for rel in ("Vitest.config.ts", "TSConfig.json"):
+            setup = ("Vitest.config.ts", "TSConfig.json", "server/.gitattributes", "server/node_modules/vitest/index.js")
+            for rel in setup:
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
                 (d / rel).write_text("")
-            self.assertEqual(len(runner.forbidden(d, rules, base)), 4)
+            found = " ".join(runner.forbidden(d, rules, base))
+            self.assertEqual([rel for rel in (*setup, ".gitattributes", "banned") if rel not in found], [])
         with mock.patch.object(runner, "snapshot", lambda: Path(tempfile.mkdtemp())), mock.patch.object(runner, "_commit", return_value="x"), \
              mock.patch.object(runner, "forbidden", return_value=["changed"]), mock.patch.object(runner, "checks") as checks:
             row = runner.run_task({"id": "a", "category": "c", "setup": []}, "none", None)

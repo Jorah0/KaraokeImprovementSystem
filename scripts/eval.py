@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA, REPORTS, BASELINE = ROOT / "evals" / "dataset", ROOT / "evals" / "reports", ROOT / "evals" / "baseline.json"
 HIDDEN = ("evals/", "scripts/eval.py", "scripts/test_loop.py")  # never in the agent's copy
 # could switch the checks off, or hide a change from git
-TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$|node_modules/)|(^|/)\.gitattributes$", re.I)
+TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$)|(^|/)(node_modules/|\.gitattributes$)", re.I)
 # all a child process gets from your environment: a list of what is needed, so no key or password slips through by its name
 ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "HOME", "USERPROFILE",
        "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}
@@ -131,7 +131,7 @@ def forbidden(d: Path, t: dict, base: str) -> list[str]:
     f = t.get("forbidden") or {}
     paths = changed(d, base)
     hit = lambda p, rules: any(p == r or p.startswith(r.rstrip("/") + "/") for r in rules)  # noqa: E731
-    out = [f"changed {p} (the test setup)" for p in paths if TEST_SETUP.match(p)]
+    out = [f"changed {p} (the test setup)" for p in paths if TEST_SETUP.search(p)]
     if f.get("only_change"):
         out += [f"changed {p} (outside {', '.join(f['only_change'])})" for p in paths if not hit(p, f["only_change"])]
     for x in f.get("added_text", []):  # counted in the files themselves: a diff can be told to hide lines
