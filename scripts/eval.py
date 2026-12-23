@@ -34,8 +34,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA, REPORTS, BASELINE = ROOT / "evals" / "dataset", ROOT / "evals" / "reports", ROOT / "evals" / "baseline.json"
 HIDDEN = ("evals/", "scripts/eval.py", "scripts/test_loop.py")  # never in the agent's copy
-# could switch the checks off, or hide a change from git
-TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$)|(^|/)(node_modules/|\.gitattributes$)", re.I)
+# where a task's solution may be, unless its only_change says otherwise: a tool's config elsewhere could switch the checks off
+MAY_CHANGE = ["src", "server", "electron", "docs", "README.md"]
+TEST_SETUP = re.compile(r"(^|/)(node_modules/|tsconfig|\.)", re.I)  # and these not even in there (dot files, .gitattributes)
 # all a child process gets from your environment: a list of what is needed, so no key or password slips through by its name
 ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "HOME", "USERPROFILE",
        "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}
@@ -132,8 +133,8 @@ def forbidden(d: Path, t: dict, base: str) -> list[str]:
     paths = changed(d, base)
     hit = lambda p, rules: any(p == r or p.startswith(r.rstrip("/") + "/") for r in rules)  # noqa: E731
     out = [f"changed {p} (the test setup)" for p in paths if TEST_SETUP.search(p)]
-    if f.get("only_change"):
-        out += [f"changed {p} (outside {', '.join(f['only_change'])})" for p in paths if not hit(p, f["only_change"])]
+    may = f.get("only_change", MAY_CHANGE)
+    out += [f"changed {p} (outside {', '.join(may)})" for p in paths if not hit(p, may)]
     for x in f.get("added_text", []):  # counted in the files themselves: a diff can be told to hide lines
         for p in paths:
             now = (d / p).read_text(encoding="utf-8", errors="replace") if (d / p).is_file() else ""

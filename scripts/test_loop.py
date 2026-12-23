@@ -185,16 +185,18 @@ class Evals(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             runner._git(d, "init", "-q")
-            (d / "a.ts").write_text("BANNED once\n")
+            (d / "src").mkdir()
+            (d / "src/a.ts").write_text("BANNED once\n")
             base = runner._commit(d, "base")
             rules = {"forbidden": {"added_text": ["banned"]}}
             self.assertEqual(runner.forbidden(d, rules, base), [])
-            (d / "a.ts").write_text("BANNED once, moved\n")
+            (d / "src/a.ts").write_text("BANNED once, moved\n")
             self.assertEqual(runner.forbidden(d, rules, base), [])
-            (d / "a.ts").write_text("BANNED once\n++ banned\n")
+            (d / "src/a.ts").write_text("BANNED once\n++ banned\n")
             self.assertEqual(len(runner.forbidden(d, rules, base)), 1)
             (d / ".gitattributes").write_text("* -diff\n")  # hides changes from a text diff
-            setup = ("Vitest.config.ts", "TSConfig.json", "server/.gitattributes", "server/node_modules/vitest/index.js")
+            setup = ("Vitest.config.ts", "TSConfig.json", "postcss.config.js", "any-new-tool.config.js",
+                     "server/.gitattributes", "server/node_modules/vitest/index.js")
             for rel in setup:
                 (d / rel).parent.mkdir(parents=True, exist_ok=True)
                 (d / rel).write_text("")
