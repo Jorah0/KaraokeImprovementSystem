@@ -1,0 +1,5 @@
+# Same line endings on every computer, whatever its git settings (Windows git would turn them into CRLF).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
