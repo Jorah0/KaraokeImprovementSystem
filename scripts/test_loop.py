@@ -26,7 +26,8 @@ def read(rel: str) -> str:
 
 class SecretScan(unittest.TestCase):
     def test_finds_real_shapes_and_never_prints_the_value(self):
-        for line in (f"x = '{FAKE_KEY}'", "pass" + "word: 'correct-horse'", "API_" + "KEY=" + "abcd" * 3):
+        for line in (f"x = '{FAKE_KEY}'", "pass" + "word: 'correct-horse'", "API_" + "KEY=" + "abcd" * 3,
+                     '{"pass' + 'word": "correct-horse"}', "env['API_" + "KEY'] = 'correct-horse'"):
             hits = secret_scan.scan_text("src/a.ts", line)
             self.assertTrue(hits, line)
             self.assertNotIn(FAKE_KEY, " ".join(hits))
@@ -167,9 +168,10 @@ class Evals(unittest.TestCase):
         self.assertIn("--strict-mcp-config", cmd)
         self.assertNotIn("bypass", " ".join(cmd).lower())
         self.assertNotIn("Bash", cmd[cmd.index("--tools") + 1])
-        secrets = {"ANTHROPIC_API_KEY": "x", "GH_TOKEN": "x", "DB_PASSWORD": "x", "AWS_PROFILE": "x"}
-        with mock.patch.dict(runner.os.environ, secrets):
+        secrets = {"ANTHROPIC_API_KEY": "x", "GH_TOKEN": "x", "DATABASE_URL": "x", "GITHUB_PAT": "x"}
+        with mock.patch.dict(runner.os.environ, secrets | {"APPDATA": "real", "USERPROFILE": "real"}):
             self.assertFalse(secrets.keys() & runner._env(ROOT).keys())
+            self.assertNotIn("real", runner._env(ROOT, isolate_home=True).values())
 
     def test_a_time_limit_stops_the_whole_process_tree(self):
         child = "import time; time.sleep(20)"
@@ -179,10 +181,27 @@ class Evals(unittest.TestCase):
         self.assertIsNone(code)
         self.assertLess(time.time() - t, 10)
 
-    def test_switching_the_tests_off_is_forbidden(self):
-        with mock.patch.object(runner, "changed", return_value=["vitest.config.ts", "tsconfig.json", "node_modules/x.d.ts", "src/a.ts"]), \
-             mock.patch.object(runner, "_git", return_value=""):
-            self.assertEqual(len(runner.forbidden(ROOT, {}, "HEAD")), 3)
+    def test_forbidden_changes_are_found_and_then_nothing_the_agent_wrote_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            runner._git(d, "init", "-q")
+            (d / "a.ts").write_text("BANNED once\n")
+            base = runner._commit(d, "base")
+            rules = {"forbidden": {"added_text": ["banned"]}}
+            self.assertEqual(runner.forbidden(d, rules, base), [])
+            (d / "a.ts").write_text("BANNED once, moved\n")
+            self.assertEqual(runner.forbidden(d, rules, base), [])
+            (d / "a.ts").write_text("BANNED once\n++ banned\n")
+            self.assertEqual(len(runner.forbidden(d, rules, base)), 1)
+            (d / ".gitattributes").write_text("* -diff\n")  # hides changes from a text diff
+            for rel in ("vitest.config.ts", "tsconfig.json"):
+                (d / rel).write_text("")
+            self.assertEqual(len(runner.forbidden(d, rules, base)), 4)
+        with mock.patch.object(runner, "snapshot", lambda: Path(tempfile.mkdtemp())), mock.patch.object(runner, "_commit", return_value="x"), \
+             mock.patch.object(runner, "forbidden", return_value=["changed"]), mock.patch.object(runner, "checks") as checks:
+            row = runner.run_task({"id": "a", "category": "c", "setup": []}, "none", None)
+        self.assertFalse(row["passed"])
+        checks.assert_not_called()
 
     def test_one_broken_task_keeps_the_others_and_a_partial_baseline_keeps_the_rest(self):
         def fake(t, *_):

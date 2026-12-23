@@ -26,7 +26,7 @@ PATTERNS = {
     # NAME_PASSWORD="..." / password: '...' anywhere (a quoted literal of 8+ characters, not a __PLACEHOLDER__), and an
     # .env-style line SMTP_PASS=value (the name starts the line). A variable, a call or an env lookup is no literal.
     "password assignment": r"(?i)(?:^|[^A-Za-z0-9])[A-Za-z0-9_]*(?:password|passwd|_pass|secret|api_key|apikey|token)"
-                           r"\s*[=:]\s*[\"'](?!__\w+__[\"'])[^\"'\s]{8,}[\"']",
+                           r"[\"']?\]?\s*[=:]\s*[\"'](?!__\w+__[\"'])[^\"'\s]{8,}[\"']",
     "env secret": r"^\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|_PASS|SECRET|API_KEY|TOKEN)\s*=\s*(?![\"'$%<])[^\s()\[\]{}]{8,}\s*$",
     "app password": r"(?i)(?:app[_ ]?password|smtp_pass)\w*\s*[=:]\s*[\"']?[a-z]{4} [a-z]{4} [a-z]{4} [a-z]{4}",
 }

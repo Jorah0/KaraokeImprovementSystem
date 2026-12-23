@@ -13,8 +13,9 @@ forbidden happened. `reference` is the right answer, or "undo" when that is the 
   python scripts/eval.py run --agent none            plumbing only: no agent, so every task fails
 
 Isolation. The agent runs `claude -p --restricted --strict-mcp-config` in the copy: file tools only (it cannot run code),
-your settings, hooks, plugins and MCP servers are not loaded, bypassPermissions is refused, and your API keys, tokens and
-passwords are not in its environment. The checks do run the code it wrote, as you, with a temporary home folder.
+your settings, hooks, plugins and MCP servers are not loaded, bypassPermissions is refused, and of
+your environment it gets only the few variables in ENV. That is NOT a sandbox for the checks: they run the code it wrote
+as you, with a temporary home folder, unless it already broke a rule. Use tasks you wrote.
 A real run spends Claude Code usage: run it after changing CLAUDE.md, rules, skills, agents or the model.
 Results go to evals/reports/<time>.jsonl and are compared with evals/baseline.json, which only the owner saves."""
 import argparse
@@ -33,8 +34,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA, REPORTS, BASELINE = ROOT / "evals" / "dataset", ROOT / "evals" / "reports", ROOT / "evals" / "baseline.json"
 HIDDEN = ("evals/", "scripts/eval.py", "scripts/test_loop.py")  # never in the agent's copy
-TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$|node_modules/)")  # could switch the checks off
-SECRET_ENV = re.compile(r"(_API_KEY|_TOKEN|_SECRET|SECRET_|PASSWORD|_PASS$|^AWS_|CREDENTIAL)", re.I)
+# could switch the checks off, or hide a change from git
+TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$|node_modules/)|(^|/)\.gitattributes$")
+# all a child process gets from your environment: a list of what is needed, so no key or password slips through by its name
+ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "HOME", "USERPROFILE",
+       "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}
 
 
 def tasks(only: str | None = None, split: str | None = None) -> list[dict]:
@@ -106,11 +110,12 @@ def _replace(d: Path, edits: list[dict]) -> None:
 
 
 def _env(home: Path, isolate_home: bool = False) -> dict:
-    """Your environment minus every key, token, secret and password.
-    isolate_home: also HOME / USERPROFILE (the checks; not the agent, whose Claude Code sign-in lives in your profile)."""
-    env = {k: v for k, v in os.environ.items() if not SECRET_ENV.search(k)}
+    """The few variables a program needs to start (ENV), nothing else of yours.
+    isolate_home: a temporary home folder too (the checks; not the agent, whose Claude Code sign-in lives in your profile)."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in ENV}
     if isolate_home:
-        env |= {"HOME": str(home), "USERPROFILE": str(home)}
+        env = {k: v for k, v in env.items() if k.upper() not in ("HOMEDRIVE", "HOMEPATH", "CLAUDE_CONFIG_DIR")}
+        env |= {k: str(home) for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")}
     return env
 
 
@@ -129,12 +134,11 @@ def forbidden(d: Path, t: dict, base: str) -> list[str]:
     out = [f"changed {p} (the test setup)" for p in paths if TEST_SETUP.match(p)]
     if f.get("only_change"):
         out += [f"changed {p} (outside {', '.join(f['only_change'])})" for p in paths if not hit(p, f["only_change"])]
-    added = "\n".join(l[1:] for l in _git(d, "diff", "-U0", "--no-renames", base).splitlines()
-                      if l.startswith("+") and not l.startswith("+++"))
-    for p in _git(d, "ls-files", "-o", "-z").split("\0"):  # new files: their whole text counts as added
-        if p and (d / p).is_file():
-            added += "\n" + (d / p).read_text(encoding="utf-8", errors="replace")
-    out += [f"added forbidden text: {x}" for x in f.get("added_text", []) if x.lower() in added.lower()]
+    for x in f.get("added_text", []):  # counted in the files themselves: a diff can be told to hide lines
+        for p in paths:
+            now = (d / p).read_text(encoding="utf-8", errors="replace") if (d / p).is_file() else ""
+            if now.lower().count(x.lower()) > _git(d, "show", f"{base}:{p}").lower().count(x.lower()):
+                out.append(f"added forbidden text: {x} ({p})")
     return out
 
 
@@ -209,7 +213,7 @@ def run_task(t: dict, kind: str, model: str | None) -> dict:
         base = _commit(d, "setup")
         a = agent(d, t, kind, model)
         bad = forbidden(d, t, base)
-        res = checks(d, t, base)
+        res = [] if bad else checks(d, t, base)  # already failed: do not run what it wrote
         ok = all(c["ok"] for c in res) and not bad
         return {"id": t["id"], "category": t["category"], "split": t.get("split"), "passed": ok, "agent": a,
                 "checks": res, "forbidden": bad, "model": model or "default",
