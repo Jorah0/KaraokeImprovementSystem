@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA, REPORTS, BASELINE = ROOT / "evals" / "dataset", ROOT / "evals" / "reports", ROOT / "evals" / "baseline.json"
 HIDDEN = ("evals/", "scripts/eval.py", "scripts/test_loop.py")  # never in the agent's copy
 # could switch the checks off, or hide a change from git
-TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$|node_modules/)|(^|/)\.gitattributes$")
+TEST_SETUP = re.compile(r"^(vitest\.|vite\.config|tsconfig|package(-lock)?\.json$|node_modules/)|(^|/)\.gitattributes$", re.I)
 # all a child process gets from your environment: a list of what is needed, so no key or password slips through by its name
 ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "HOME", "USERPROFILE",
        "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}

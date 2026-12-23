@@ -194,7 +194,7 @@ class Evals(unittest.TestCase):
             (d / "a.ts").write_text("BANNED once\n++ banned\n")
             self.assertEqual(len(runner.forbidden(d, rules, base)), 1)
             (d / ".gitattributes").write_text("* -diff\n")  # hides changes from a text diff
-            for rel in ("vitest.config.ts", "tsconfig.json"):
+            for rel in ("Vitest.config.ts", "TSConfig.json"):
                 (d / rel).write_text("")
             self.assertEqual(len(runner.forbidden(d, rules, base)), 4)
         with mock.patch.object(runner, "snapshot", lambda: Path(tempfile.mkdtemp())), mock.patch.object(runner, "_commit", return_value="x"), \
